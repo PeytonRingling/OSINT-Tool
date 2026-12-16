@@ -217,6 +217,8 @@ fun ReconApp() {
                                     block()
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
+                                } catch (changed: vip.ringling.recon.data.ReviewChanged) {
+                                    plan = changed.updated
                                 } catch (_: vip.ringling.recon.data.BackupLimit) {
                                     scope.launch { snackbar.showSnackbar("Backup exceeds the 16 MiB limit.") }
                                 } catch (_: Exception) {
@@ -260,7 +262,7 @@ fun ReconApp() {
                             }
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { plan = null },
-                                title = { Text("Review backup") },
+                                title = { Text(if (preview.refreshed) "Local records changed. Review again" else "Review backup") },
                                 text = { Text(preview.description) },
                                 dismissButton = { androidx.compose.material3.TextButton(onClick = { plan = null }) { Text("Cancel") } },
                                 confirmButton = {

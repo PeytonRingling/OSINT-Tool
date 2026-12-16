@@ -48,7 +48,11 @@ class SettingsViewModel @Inject constructor(
     } finally { pass?.fill(' ') }
 
     suspend fun restore(plan: vip.ringling.recon.data.RestorePlan, merge: Boolean) =
-        backup.restore(plan, merge) { vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true) }
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            backup.restore(plan, merge) {
+                vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true).result.get(30, java.util.concurrent.TimeUnit.SECONDS)
+            }
+        }
 
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
     private val clock = kotlinx.coroutines.flow.flow {
