@@ -431,14 +431,14 @@ private fun DataSection(state: SettingsUiState, a: SettingsActions) {
         var wipe by remember { mutableStateOf(false) }
         if (wipe) AlertDialog(
             onDismissRequest = { wipe = false }, title = { Text("Wipe everything?") },
-            text = { Text("Deletes all scans, cases, notes, the watchlist, saved API keys and settings from this device. This can't be undone. Export a backup first if you might need anything.") },
+            text = { Text("Android will close Recon, delete all private app data including scans, cases, keys and settings, and reset permissions. This cannot be undone. Files exported outside the app will remain.") },
             confirmButton = { TextButton(onClick = { wipe = false; a.onWipe() }) { Text("Wipe everything", color = sig.alertText) } },
             dismissButton = { TextButton(onClick = { wipe = false }) { Text("Cancel") } },
         )
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Wipe everything", color = sig.alertText, style = MaterialTheme.typography.titleSmall)
-                Text("One tap removes all data, keys and settings.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                Text("Reset Recon to a fresh install.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             }
             SignalButton("Wipe", { wipe = true }, mono = true)
         }

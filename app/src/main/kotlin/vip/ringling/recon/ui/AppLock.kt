@@ -21,19 +21,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
-/** Device-credential gate using the framework BiometricPrompt (no extra dependency). Fails open only if the device has no screen lock at all. */
+/** Fail closed. Only the framework's successful authentication callback grants access. */
 object AppLockPrompt {
-    fun canAuthenticate(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 30) return true // API 29: DEVICE_CREDENTIAL flag unavailable; prompt itself reports errors
-        val bm = context.getSystemService(BiometricManager::class.java)
-        return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
-    }
-
     fun show(context: Context, onSuccess: () -> Unit, onFail: () -> Unit) {
         val builder = BiometricPrompt.Builder(context).setTitle("Unlock Recon")
         if (Build.VERSION.SDK_INT >= 30) {
@@ -48,26 +39,11 @@ object AppLockPrompt {
     }
 }
 
-/**
- * Shows [content] and, while [locked], covers it with [lockScreen]. The cover takes every touch (only its own buttons react) and the content is
- * removed from the accessibility tree, so nothing behind the lock can be tapped blind or read by a screen reader. The content stays composed,
- * so unlocking returns to exactly where the user was.
- */
+/** Remove private content (including dialog windows) while locked. Keep saveable navigation and picker state. */
 @Composable
 fun LockGate(locked: Boolean, lockScreen: @Composable () -> Unit, content: @Composable () -> Unit) {
-    Box {
-        Box(if (locked) Modifier.clearAndSetSemantics { } else Modifier) { content() }
-        if (locked) {
-            // A sibling layer, not a parent of the lock screen: siblings don't share touches, so it swallows every tap meant for the content
-            // behind it without consuming the lock screen's own taps (a consuming parent cancels its buttons' clicks on Compose 1.13+).
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() } }
-                },
-            )
-            lockScreen()
-        }
-    }
+    val state = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (locked) lockScreen() else state.SaveableStateProvider("unlocked", content)
 }
 
 @Composable

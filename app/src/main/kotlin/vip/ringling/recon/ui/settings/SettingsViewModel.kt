@@ -34,14 +34,28 @@ class SettingsViewModel @Inject constructor(
         repo.setAutoRescan(on)
         vip.ringling.recon.data.watch.AutoRescanScheduler.sync(appContext, on)
     }
-    fun wipeEverything() = viewModelScope.launch { guard.wipeEverything() }
+    fun wipeEverything() = viewModelScope.launch {
+        if (!guard.wipeEverything()) showMessage("Android could not clear Recon. Use Clear storage in Android app settings.")
+    }
+
+    private fun showMessage(message: String) {
+        android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+    }
     suspend fun testRoute() = route.test()
-    suspend fun encryptedBackup(passphrase: CharArray): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.exportEncrypted(passphrase) } finally { passphrase.fill(' ') } }
-    suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.import(text, passphrase) } finally { passphrase?.fill(' ') } }
+    suspend fun encryptedBackup(passphrase: CharArray): vip.ringling.recon.data.BackupExport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.prepareEncrypted(passphrase) } finally { passphrase.fill(' ') } }
+    suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try {
+        backup.import(text, passphrase) { vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true) }
+    } finally { passphrase?.fill(' ') } }
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
+    private val clock = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(Unit)
+            kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+        }
+    }
     private val usage = combine(history.records, updates.state, meter.usage, vip.ringling.recon.data.db.DbEncryption.statusFlow) { h, u, q, db -> Live(h.size, u, q, db) }
     private data class Live(val history: Int, val update: vip.ringling.recon.data.update.UpdateState, val quota: Map<vip.ringling.recon.data.net.Metered, vip.ringling.recon.data.net.Usage>, val db: vip.ringling.recon.data.db.DbStatus?)
-    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, usage) { s, k, x ->
+    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, usage, clock) { s, k, x, _ ->
         val now = System.currentTimeMillis()
         val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, x.quota[m], now) + " · " + m.note }
         SettingsUiState(s, k, x.history, BuildConfig.VERSION_NAME, updates.installedBuild, x.update, x.db, quota)
@@ -53,7 +67,11 @@ class SettingsViewModel @Inject constructor(
     fun setProxyMode(m: vip.ringling.recon.data.net.ProxyMode) = viewModelScope.launch { repo.setProxyMode(m) }
     fun setProxyHost(h: String) = viewModelScope.launch { repo.setProxyHost(h) }
     fun setProxyPort(p: Int) = viewModelScope.launch { repo.setProxyPort(p) }
-    fun setAppLock(on: Boolean) = viewModelScope.launch { repo.setAppLock(on) }
+    fun setAppLock(on: Boolean) = viewModelScope.launch {
+        if (on && appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure != true) {
+            showMessage("Set up a device screen lock before enabling app lock.")
+        } else repo.setAppLock(on)
+    }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
     fun setSecureScreen(on: Boolean) = viewModelScope.launch { repo.setSecureScreen(on) }
     fun setKey(id: ApiKeyId, v: String) = apiKeys.set(id, v)

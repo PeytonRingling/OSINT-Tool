@@ -23,11 +23,15 @@ interface HistoryRepository {
 /** Room-backed history. Scans are only ever stored on this device. */
 @Singleton
 class RoomHistoryRepository @Inject constructor(private val dao: ScanDao) : HistoryRepository {
-    override val records: Flow<List<ScanRecord>> = dao.all().map { l -> l.map { it.toRecord() } }
+    override val records: Flow<List<ScanRecord>> = dao.all().map { l -> l.mapNotNull { it.safeRecord() } }
     override suspend fun add(record: ScanRecord) = dao.insert(record.toEntity())
     override suspend fun delete(id: String) = dao.delete(id)
     override suspend fun clear() = dao.clear()
-    override suspend fun find(id: String) = dao.find(id)?.toRecord()
+    override suspend fun find(id: String) = dao.find(id)?.safeRecord()
+
+    // Older imports could contain unrecognized types. Leave those rows intact for recovery.
+    private fun vip.ringling.recon.data.db.ScanEntity.safeRecord(): ScanRecord? =
+        if (vip.ringling.recon.domain.InputType.entries.any { it.name == type }) toRecord() else null
 }
 
 /** Test/preview stand-in, seeded with mock records. Phase 2 swaps in Room behind the same interface. */

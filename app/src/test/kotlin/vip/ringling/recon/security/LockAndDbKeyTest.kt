@@ -38,6 +38,48 @@ import vip.ringling.recon.ui.theme.ReconTheme
 class LockGateTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun pendingFilesSurviveRelockAndAreConsumedOnce() {
+        var locked by mutableStateOf(false)
+        lateinit var pending: vip.ringling.recon.ui.PendingExports
+        rule.setContent {
+            ReconTheme {
+                LockGate(locked, lockScreen = { LockScreen(onUnlock = { locked = false }) }) {
+                    pending = androidx.lifecycle.viewmodel.compose.viewModel()
+                }
+            }
+        }
+        rule.runOnIdle {
+            pending.stageJson("report")
+            pending.stageFile("backup".toByteArray())
+            locked = true
+        }
+        rule.onNodeWithText("Unlock").performClick()
+        rule.runOnIdle {
+            assertEquals("report", pending.takeJson()?.decodeToString())
+            assertEquals("backup", pending.takeFile()?.decodeToString())
+            assertEquals(null, pending.takeJson())
+            assertEquals(null, pending.takeFile())
+        }
+    }
+
+    @Test fun relockingRemovesContentAndRestoresSaveableStateAfterUnlock() {
+        var locked by mutableStateOf(false)
+        rule.setContent {
+            ReconTheme {
+                LockGate(locked, lockScreen = { LockScreen(onUnlock = { locked = false }) }) {
+                    var label by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Start") }
+                    Text(label, Modifier.clickable { label = "Saved" })
+                }
+            }
+        }
+        rule.onNodeWithText("Start").performClick()
+        rule.onNodeWithText("Saved").assertExists()
+        rule.runOnIdle { locked = true }
+        rule.onNodeWithText("Saved").assertDoesNotExist()
+        rule.onNodeWithText("Unlock").performClick()
+        rule.onNodeWithText("Saved").assertExists()
+    }
+
     @Test fun lockedContentCanNotBeTappedOrRead() {
         var hits = 0; var unlocks = 0
         var locked by mutableStateOf(true)

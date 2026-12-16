@@ -27,30 +27,45 @@ class ReconActions(
     val shareText: (String, String) -> Unit = { _, _ -> },
 )
 
+/** Keep file contents in activity memory only. LockGate removes the composable while the picker is open. */
+internal class PendingExports : androidx.lifecycle.ViewModel() {
+    private var json: ByteArray? = null
+    private var file: ByteArray? = null
+
+    fun stageJson(value: String) { json = value.toByteArray() }
+    fun stageFile(data: ByteArray) { file = data }
+    fun takeJson(): ByteArray? = json.also { json = null }
+    fun takeFile(): ByteArray? = file.also { file = null }
+}
+
 @Composable
 fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}): ReconActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val holder = remember { arrayOfNulls<String>(1) }
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
-        val text = holder[0]
-        holder[0] = null
-        if (uri != null && text != null) {
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
-            }.isSuccess
-            scope.launch { snackbar.showSnackbar(if (ok) "Exported JSON" else "Export failed") }
+    val pending: PendingExports = androidx.lifecycle.viewmodel.compose.viewModel(
+        viewModelStoreOwner = androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity,
+    )
+    fun finish(uri: android.net.Uri?, data: ByteArray?, success: String) {
+        if (uri == null) return
+        scope.launch {
+            val saved = data != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                try {
+                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null
+                } catch (_: java.io.IOException) {
+                    false
+                } catch (_: SecurityException) {
+                    false
+                }
+            }
+            snackbar.showSnackbar(if (saved) success else "Export failed. Please try again.")
         }
     }
-    fun export(name: String, json: String) { holder[0] = json; launcher.launch(name) }
-    val bytesHolder = remember { arrayOfNulls<ByteArray>(1) }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        finish(uri, pending.takeJson(), "Exported JSON")
+    }
+    fun export(name: String, json: String) { pending.stageJson(json); launcher.launch(name) }
     val bytesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        val data = bytesHolder[0]
-        bytesHolder[0] = null
-        if (uri != null && data != null) {
-            val ok = runCatching { context.contentResolver.openOutputStream(uri)?.use { it.write(data) } }.isSuccess
-            scope.launch { snackbar.showSnackbar(if (ok) "Saved" else "Save failed") }
-        }
+        finish(uri, pending.takeFile(), "Saved")
     }
 
     val pivot by androidx.compose.runtime.rememberUpdatedState(onPivot)
@@ -68,7 +83,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                     context.startActivity(Intent.createChooser(send, "Share finding").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 },
                 onExport = { f -> export("recon-${f.module.name.lowercase()}-${f.id.takeLast(12)}.json", Export.finding(f)) },
-                onEvidence = { f -> val now = System.currentTimeMillis(); bytesHolder[0] = vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now)); bytesLauncher.launch(vip.ringling.recon.domain.Evidence.fileName(f, now)) },
+                onEvidence = { f -> val now = System.currentTimeMillis(); pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now))); bytesLauncher.launch(vip.ringling.recon.domain.Evidence.fileName(f, now)) },
                 onPivot = { pivot(it) },
                 onRunPaid = { runPaid(it) },
                 onOpenMap = { g ->
@@ -80,7 +95,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                 },
             ),
             exportScan = { input, findings -> export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
-            saveFile = { name, data -> bytesHolder[0] = data; bytesLauncher.launch(name) },
+            saveFile = { name, data -> pending.stageFile(data); bytesLauncher.launch(name) },
             shareText = { title, text ->
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, title) }
                 context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

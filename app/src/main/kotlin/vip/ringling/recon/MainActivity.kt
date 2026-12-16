@@ -11,16 +11,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import vip.ringling.recon.ui.AppLockPrompt
-import vip.ringling.recon.ui.LockGate
 import vip.ringling.recon.domain.Incoming
 import vip.ringling.recon.domain.IncomingText
+import vip.ringling.recon.ui.LockGate
 import vip.ringling.recon.ui.LockScreen
 import vip.ringling.recon.ui.MainViewModel
 import vip.ringling.recon.ui.ReconRoot
@@ -29,55 +29,89 @@ import vip.ringling.recon.ui.theme.ReconTheme
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
-    private var locked by mutableStateOf(false)
+    @javax.inject.Inject lateinit var policies: vip.ringling.recon.data.settings.SettingsRepository
+    private var ready by mutableStateOf(false)
+    private var locked by mutableStateOf(true)
+    private var lockEnabled = true
+    private var generation = 0
     private var authenticating = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Screenshots and the recents preview are blocked from the first frame; the saved setting can lift it once it has loaded
-        // (the settings' default is on, so nothing shows before then). App lock always keeps it on.
-        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-        // Lock engages on cold start; it re-engages whenever the app is backgrounded (onStop).
-        lifecycleScope.launch {
-            vm.settings.map { it.secureWindow }.distinctUntilChanged().collect { on ->
-                if (on) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
-                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        setContent {
+            if (!ready) {
+                ReconTheme { androidx.compose.material3.Text("Loading Recon…") }
+            } else {
+                LockGate(locked, lockScreen = {
+                    ReconTheme { LockScreen(onUnlock = ::promptUnlock) }
+                }) { ReconRoot(vm) }
             }
         }
-        locked = runBlockingLockSetting()
-        setContent {
-            LockGate(locked, lockScreen = {
-                val s by vm.settings.collectAsStateWithLifecycle()
-                ReconTheme(s.themeMode, s.dynamicColor) { LockScreen(onUnlock = ::promptUnlock) }
-            }) { ReconRoot(vm) }
+        lifecycleScope.launch {
+            policies.settings.map { it.appLock to it.secureWindow }.distinctUntilChanged().collect { (on, secure) ->
+                lockEnabled = on
+                if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (!ready) {
+                    locked = on
+                    ready = true
+                    if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) enter()
+                }
+            }
         }
-        handleShare(intent)
     }
 
-    private fun runBlockingLockSetting(): Boolean = vm.appLockNow()
+    private fun enter() {
+        if (!ready) return
+        if (locked) promptUnlock() else {
+            handleShare(intent)
+            if (hasWindowFocus()) consumeClipboard()
+        }
+    }
 
-    override fun onStart() {
-        super.onStart()
-        if (locked) promptUnlock()
+    override fun onResume() {
+        super.onResume()
+        enter()
     }
 
     override fun onStop() {
+        if (lockEnabled) {
+            generation++
+            authenticating = false
+            locked = true
+        }
         super.onStop()
-        if (vm.settings.value.appLock && !isChangingConfigurations) locked = true
     }
 
     private fun promptUnlock() {
-        if (authenticating) return
-        if (!AppLockPrompt.canAuthenticate(this)) { locked = false; return }
+        if (!ready || !locked || authenticating) return
+        val attempt = ++generation
+        fun failed() {
+            if (attempt != generation) return
+            generation++
+            authenticating = false
+            android.widget.Toast.makeText(this, "Still locked. Check your device screen lock and retry.", android.widget.Toast.LENGTH_SHORT).show()
+        }
         authenticating = true
-        AppLockPrompt.show(this, onSuccess = { authenticating = false; locked = false }, onFail = { authenticating = false })
+        try {
+            AppLockPrompt.show(this, onSuccess = {
+                if (acceptUnlock(attempt, generation, lifecycle.currentState)) {
+                    generation++
+                    authenticating = false
+                    locked = false
+                    enter()
+                }
+            }, onFail = ::failed)
+        } catch (_: RuntimeException) { failed() }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        handleShare(intent)
+        setIntent(intent)
+        if (ready && !locked) enter()
     }
 
     private var scanClipboardOnFocus = false
@@ -85,7 +119,11 @@ class MainActivity : ComponentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         // Clipboard reads are only allowed while we have focus (Android 10+), so the launcher shortcut defers to here. Any app can fire this intent, so the clipboard is only PUT IN THE SEARCH BOX: nothing is sent anywhere until the user presses go.
-        if (hasFocus && scanClipboardOnFocus) {
+        if (hasFocus) consumeClipboard()
+    }
+
+    private fun consumeClipboard() {
+        if (ready && !locked && scanClipboardOnFocus) {
             scanClipboardOnFocus = false
             val cm = getSystemService(android.content.ClipboardManager::class.java)
             vip.ringling.recon.domain.IncomingText.clean(cm?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.coerceToText(this)?.toString())?.let(vm::requestPrefill)
@@ -109,3 +147,6 @@ class MainActivity : ComponentActivity() {
         setIntent(Intent(this, MainActivity::class.java))
     }
 }
+
+internal fun acceptUnlock(attempt: Int, generation: Int, state: Lifecycle.State) =
+    attempt == generation && state.isAtLeast(Lifecycle.State.STARTED)

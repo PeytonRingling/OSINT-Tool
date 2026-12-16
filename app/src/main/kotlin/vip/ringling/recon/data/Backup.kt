@@ -1,30 +1,38 @@
 package vip.ringling.recon.data
 
+import androidx.room.withTransaction
+import vip.ringling.recon.data.db.HistoryDb
+import vip.ringling.recon.data.db.WatchEntity
+import vip.ringling.recon.domain.InputType
+import vip.ringling.recon.domain.InputDetector
+import vip.ringling.recon.domain.Finding
+import vip.ringling.recon.domain.ModuleId
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import vip.ringling.recon.data.db.CaseFileDao
 import vip.ringling.recon.data.db.CaseFileEntity
 import vip.ringling.recon.data.db.CaseNoteEntity
 import vip.ringling.recon.data.db.CaseTargetEntity
-import vip.ringling.recon.data.db.ScanDao
 import vip.ringling.recon.data.db.ScanEntity
-import vip.ringling.recon.data.db.SnapshotDao
 import vip.ringling.recon.data.db.SnapshotEntity
-import vip.ringling.recon.data.watch.WatchRepository
 
 @Serializable data class BScan(val id: String, val query: String, val type: String, val ts: Long, val findingsJson: String, val scoreVersion: Int)
 @Serializable data class BSnap(val id: String, val type: String, val value: String, val ts: Long, val risk: Int, val exposed: Int, val info: Int, val findingIds: String)
 @Serializable data class BTarget(val type: String, val value: String, val addedAt: Long)
 @Serializable data class BNote(val text: String, val ts: Long)
 @Serializable data class BCase(val id: String, val name: String, val createdAt: Long, val targets: List<BTarget>, val notes: List<BNote>, val tags: List<String> = emptyList())
+@Serializable data class BWatch(
+    val id: String, val raw: String, val type: String, val knownJson: String, val lastChecked: Long, val lastChange: Long,
+)
 @Serializable data class BackupFile(
-    val format: String = FORMAT, val version: Int = 1, val createdAt: Long, val scans: List<BScan>, val snapshots: List<BSnap>, val cases: List<BCase>, val watch: List<String>,
+    val format: String, val version: Int = 1, val createdAt: Long, val scans: List<BScan>, val snapshots: List<BSnap>, val cases: List<BCase>, val watch: List<String>,
+    val watches: List<BWatch>? = null,
 ) { companion object { const val FORMAT = "recon-backup" } }
 
-data class ImportSummary(val scans: Int, val cases: Int, val watch: Int)
+data class ImportSummary(val scans: Int, val cases: Int, val watch: Int, val schedulingFailed: Boolean = false)
+class BackupExport(val contents: String, val skipped: Int)
 
 /**
  * Local backup so a reinstall doesn't lose scans, cases and the watchlist. The file is written where the user chooses (system file picker).
@@ -33,44 +41,161 @@ data class ImportSummary(val scans: Int, val cases: Int, val watch: Int)
  * overwritten, nothing is deleted).
  */
 @Singleton
-class BackupManager @Inject constructor(
-    private val scans: ScanDao, private val snapshots: SnapshotDao, private val caseDao: CaseFileDao, private val watch: WatchRepository, private val caseRepo: CaseFileRepository,
-) {
+class BackupManager @Inject constructor(private val db: HistoryDb) {
+    private val scans = db.scans()
+    private val snapshots = db.snapshots()
+    private val caseDao = db.caseFiles()
+    private val watch = db.watches()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
-    suspend fun export(now: Long = System.currentTimeMillis()): String {
-        val cases = caseRepo.cases.first()
+    internal suspend fun prepareExport(now: Long = System.currentTimeMillis()): BackupExport {
+        var skipped = 0
+        fun <T> valid(row: T, check: (T) -> Unit): T? = try {
+            check(row)
+            row
+        } catch (_: IllegalArgumentException) {
+            skipped++
+            null
+        }
+        val targets = caseDao.targets().first().groupBy { it.caseId }
+        val notes = caseDao.notes().first().groupBy { it.caseId }
         val b = BackupFile(
-            createdAt = now,
-            scans = scans.all().first().map { BScan(it.id, it.query, it.type, it.timestamp, it.findingsJson, it.scoreVersion) },
-            snapshots = snapshots.snapshot().map { BSnap(it.id, it.targetType, it.targetValue, it.ts, it.risk, it.exposedCount, it.infoCount, it.findingIds) },
-            cases = cases.map { c -> BCase(c.id, c.name, c.createdAt, c.targets.map { BTarget(it.type.name, it.value, it.addedAt) }, c.notes.map { BNote(it.text, it.ts) }, c.tags) },
-            watch = watch.all().map { it.raw },
+            format = BackupFile.FORMAT, version = 2, createdAt = now,
+            scans = scans.all().first().mapNotNull {
+                valid(BScan(it.id, it.query, it.type, it.timestamp, it.findingsJson, it.scoreVersion), ::checkScan)
+            },
+            snapshots = snapshots.snapshot().mapNotNull {
+                valid(BSnap(it.id, it.targetType, it.targetValue, it.ts, it.risk, it.exposedCount, it.infoCount, it.findingIds), ::checkSnapshot)
+            },
+            cases = caseDao.cases().first().mapNotNull { c ->
+                val entries = targets[c.id].orEmpty().mapNotNull {
+                    valid(BTarget(it.type, it.value, it.addedAt), ::checkTarget)
+                }
+                val comments = notes[c.id].orEmpty().mapNotNull { valid(BNote(it.text, it.ts), ::checkNote) }
+                valid(BCase(c.id, c.name, c.createdAt, entries, comments, CaseFileRepository.normalizeTags(c.tags.split(','))), ::checkCase)
+            },
+            watch = emptyList(),
+            watches = watch.snapshot().mapNotNull {
+                valid(BWatch(it.id, it.raw, it.type, it.knownJson, it.lastChecked, it.lastChange), ::checkWatch)
+            },
         )
-        return json.encodeToString(BackupFile.serializer(), b)
+        return BackupExport(json.encodeToString(BackupFile.serializer(), b), skipped)
     }
 
-    /** What Settings → Backup → Export writes: the backup sealed with [passphrase]. */
-    suspend fun exportEncrypted(passphrase: CharArray, now: Long = System.currentTimeMillis()): String = BackupCrypto.seal(export(now), passphrase)
+    suspend fun export(now: Long = System.currentTimeMillis()): String = prepareExport(now).contents
+
+    suspend fun prepareEncrypted(passphrase: CharArray, now: Long = System.currentTimeMillis()): BackupExport {
+        val result = prepareExport(now)
+        return BackupExport(BackupCrypto.seal(result.contents, passphrase), result.skipped)
+    }
+
+    suspend fun exportEncrypted(passphrase: CharArray, now: Long = System.currentTimeMillis()): String =
+        prepareEncrypted(passphrase, now).contents
 
     class PassphraseNeeded : Exception("This backup is encrypted. Enter its passphrase.")
 
     /** Imports a backup; an encrypted one needs [passphrase] (else fails with [PassphraseNeeded]). */
-    suspend fun import(text: String, passphrase: CharArray? = null): Result<ImportSummary> = runCatching {
+    suspend fun import(
+        text: String,
+        passphrase: CharArray? = null,
+        scheduleWatches: () -> Unit = {},
+    ): Result<ImportSummary> = runCatching {
         val plain = if (BackupCrypto.isSealed(text)) BackupCrypto.open(text, passphrase ?: throw PassphraseNeeded()) else text
         val b = json.decodeFromString(BackupFile.serializer(), plain)
         require(b.format == BackupFile.FORMAT) { "Not a Recon backup" }
-        require(b.version == 1) { "Backup is from a newer version of Recon" }
-        b.scans.forEach { scans.insert(ScanEntity(it.id, it.query, it.type, it.ts, it.findingsJson, it.scoreVersion)) }
-        snapshots.insertAll(b.snapshots.map { SnapshotEntity(it.id, it.type, it.value, it.ts, it.risk, it.exposed, it.info, it.findingIds) })
-        b.cases.forEach { c ->
-            caseDao.upsertCase(CaseFileEntity(c.id, c.name, c.createdAt, CaseFileRepository.normalizeTags(c.tags).joinToString(",")))
-            c.targets.forEach { caseDao.addTarget(CaseTargetEntity(c.id, it.type, it.value, it.addedAt)) }
-            // Notes have no stable id: skip ones already present so importing twice doesn't duplicate them.
-            val have = caseRepo.cases.first().firstOrNull { it.id == c.id }?.notes.orEmpty().map { it.text to it.ts }.toSet()
-            c.notes.filter { (it.text to it.ts) !in have }.forEach { caseDao.addNote(CaseNoteEntity(caseId = c.id, text = it.text, ts = it.ts)) }
+        val watches = validate(b)
+        val summary = db.withTransaction {
+            b.scans.forEach { scans.insert(ScanEntity(it.id, it.query, it.type, it.ts, it.findingsJson, it.scoreVersion)) }
+            snapshots.insertAll(b.snapshots.map { SnapshotEntity(it.id, it.type, it.value, it.ts, it.risk, it.exposed, it.info, it.findingIds) })
+            b.cases.forEach { c ->
+                caseDao.upsertCase(CaseFileEntity(c.id, c.name, c.createdAt, CaseFileRepository.normalizeTags(c.tags).joinToString(",")))
+                c.targets.forEach { caseDao.addTarget(CaseTargetEntity(c.id, it.type, it.value, it.addedAt)) }
+                val have = caseDao.notesFor(c.id).map { it.text to it.ts }.toMutableSet()
+                c.notes.filter { have.add(it.text to it.ts) }.forEach {
+                    caseDao.addNote(CaseNoteEntity(caseId = c.id, text = it.text, ts = it.ts))
+                }
+            }
+            val local = watch.snapshot().associateBy { it.id }
+            watches.forEach { row ->
+                val existing = local[row.id]
+                if (existing == null || (b.version == 2 && existing.lastChecked <= row.lastChecked)) watch.upsert(row)
+            }
+            ImportSummary(b.scans.size, b.cases.size, watches.size)
         }
-        b.watch.forEach { watch.add(it) }
-        ImportSummary(b.scans.size, b.cases.size, b.watch.size)
+        // WorkManager runs outside Room. A scheduling error cannot roll back the committed data.
+        if (summary.watch == 0) summary else try {
+            scheduleWatches()
+            summary
+        } catch (cancelled: kotlinx.coroutines.CancellationException) {
+            throw cancelled
+        } catch (_: RuntimeException) {
+            summary.copy(schedulingFailed = true)
+        }
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    private val supported = setOf(InputType.EMAIL, InputType.DOMAIN, InputType.USERNAME)
+
+    private fun checkTarget(t: BTarget) {
+        require(InputType.entries.any { it.name == t.type } && t.value.isNotBlank() && t.addedAt >= 0) { "Invalid backup target" }
+    }
+
+    private fun checkScan(s: BScan) {
+        require(s.id.isNotBlank() && s.scoreVersion >= 0)
+        checkTarget(BTarget(s.type, s.query, s.ts))
+        val findings = json.decodeFromString<List<Finding>>(s.findingsJson)
+        require(findings.none { it.module == ModuleId.REGISTRY || it.module == ModuleId.PEOPLE || it.paid != null }) {
+            "Backup contains findings excluded from history"
+        }
+    }
+
+    private fun checkSnapshot(s: BSnap) {
+        checkTarget(BTarget(s.type, s.value, s.ts))
+        require(s.id.isNotBlank() && s.risk in 0..100 && s.exposed >= 0 && s.info >= -1)
+    }
+
+    private fun checkNote(n: BNote) { require(n.ts >= 0 && n.text.isNotBlank()) }
+
+    private fun checkCase(c: BCase) {
+        require(c.id.isNotBlank() && c.name.isNotBlank() && c.createdAt >= 0)
+        c.targets.forEach(::checkTarget)
+        c.notes.forEach(::checkNote)
+    }
+
+    private fun checkWatch(w: BWatch) {
+        require(w.id.isNotBlank() && w.id == w.raw.trim().lowercase() && w.lastChecked >= 0 && w.lastChange >= 0)
+        require(supported.any { it.name == w.type })
+        json.decodeFromString<List<String>?>(w.knownJson)
+    }
+
+    private fun validate(b: BackupFile): List<WatchEntity> {
+        require(b.version in 1..2) { "Unsupported Recon backup version" }
+        require(b.createdAt >= 0)
+        fun ids(values: List<String>) {
+            require(values.none { it.isBlank() } && values.distinct().size == values.size) { "Missing or duplicate backup ID" }
+        }
+        ids(b.scans.map { it.id })
+        ids(b.snapshots.map { it.id })
+        ids(b.cases.map { it.id })
+        b.scans.forEach(::checkScan)
+        b.snapshots.forEach(::checkSnapshot)
+        b.cases.forEach(::checkCase)
+        val rows = if (b.version == 1) {
+            require(b.watches == null)
+            // V1 only stored text. Do not replace a local type or baseline with this guess.
+            b.watch.map {
+                val raw = it.trim().lowercase()
+                require(raw.isNotEmpty())
+                val type = InputDetector.detect(raw)?.takeIf { t -> t in supported } ?: InputType.USERNAME
+                WatchEntity(raw, raw, type.name, "null", 0L, b.createdAt)
+            }
+        } else {
+            require(b.watch.isEmpty())
+            requireNotNull(b.watches).map { w ->
+                checkWatch(w)
+                WatchEntity(w.id, w.raw, w.type, w.knownJson, w.lastChecked, w.lastChange)
+            }
+        }
+        ids(rows.map { it.id })
+        return rows
     }
 }
