@@ -192,12 +192,12 @@ object WatchScheduler {
     }
 
     private const val NAME = "recon-watch"
-    fun sync(context: Context, hasWatches: Boolean) {
+    fun sync(context: Context, hasWatches: Boolean): androidx.work.Operation {
         val wm = WorkManager.getInstance(context)
-        if (!hasWatches) { wm.cancelUniqueWork(NAME); return }
+        if (!hasWatches) return wm.cancelUniqueWork(NAME)
         val req = PeriodicWorkRequestBuilder<WatchWorker>(24, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build()
-        wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req)
+        return wm.enqueueUniquePeriodicWork(NAME, ExistingPeriodicWorkPolicy.KEEP, req)
     }
 }
 

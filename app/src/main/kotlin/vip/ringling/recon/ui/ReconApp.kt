@@ -222,6 +222,8 @@ fun ReconApp() {
                                     block()
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
+                                } catch (changed: vip.ringling.recon.data.ReviewChanged) {
+                                    plan = changed.updated
                                 } catch (_: vip.ringling.recon.data.BackupLimit) {
                                     scope.launch { snackbar.showSnackbar("Backup exceeds the 16 MiB limit.") }
                                 } catch (_: Exception) {
@@ -265,7 +267,7 @@ fun ReconApp() {
                             }
                             androidx.compose.material3.AlertDialog(
                                 onDismissRequest = { plan = null },
-                                title = { Text("Review backup") },
+                                title = { Text(if (preview.refreshed) "Local records changed. Review again" else "Review backup") },
                                 text = { Text(preview.description) },
                                 dismissButton = { androidx.compose.material3.TextButton(onClick = { plan = null }) { Text("Cancel") } },
                                 confirmButton = {
@@ -317,7 +319,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = vm::setTemporary, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }

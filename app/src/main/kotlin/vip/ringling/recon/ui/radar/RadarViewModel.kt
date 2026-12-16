@@ -71,7 +71,7 @@ class RadarViewModel @Inject constructor(
         val detected = InputDetector.detect(q)
         val modules = detected?.let { t -> controller.modulesFor(ScanInput(q, t)).filter { it in enabled } }.orEmpty()
         RadarUiState(q, detected, modules, enabled, auto, RadarMath.targetsFromSnapshots(snaps), running)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), RadarUiState())
 
     fun onQueryChange(v: String) { query.value = v }
     /** Text another app handed over: shown in the box, searched only when the user presses go. */
