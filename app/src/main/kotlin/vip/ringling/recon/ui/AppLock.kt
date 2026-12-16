@@ -58,11 +58,14 @@ fun LockGate(locked: Boolean, lockScreen: @Composable () -> Unit, content: @Comp
     Box {
         Box(if (locked) Modifier.clearAndSetSemantics { } else Modifier) { content() }
         if (locked) {
+            // A sibling layer, not a parent of the lock screen: siblings don't share touches, so it swallows every tap meant for the content
+            // behind it without consuming the lock screen's own taps (a consuming parent cancels its buttons' clicks on Compose 1.13+).
             Box(
                 Modifier.fillMaxSize().pointerInput(Unit) {
                     awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() } }
                 },
-            ) { lockScreen() }
+            )
+            lockScreen()
         }
     }
 }
