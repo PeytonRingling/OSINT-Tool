@@ -103,6 +103,27 @@ class CaseTest {
         assertTrue(report.contains("1"))
     }
 
+    @Test fun storageAndReminderReflectSavedData() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        try {
+            assertEquals(0L, db.storage().stats().first().historyBytes)
+            db.scans().insert(vip.ringling.recon.data.db.ScanEntity("one", "alice", "USERNAME", 1, "[]", 1))
+            val stats = db.storage().stats().first()
+            assertEquals(1, stats.scans)
+            assertEquals(7L, stats.historyBytes)
+            val defaults = vip.ringling.recon.data.settings.AppSettings()
+            assertFalse(defaults.backupDue(100L))
+            val reminders = defaults.copy(backupReminders = true)
+            assertTrue(reminders.backupDue(100L))
+            assertTrue(reminders.copy(lastPartialBackup = 100L).backupDue(101L))
+            val saved = reminders.copy(lastBackup = 100L)
+            assertFalse(saved.backupDue(99L + 30L * 86_400_000L))
+            assertTrue(saved.backupDue(100L + 30L * 86_400_000L))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun retryCancelsAStalledRead() = runTest {
         val attempts = kotlinx.coroutines.flow.MutableStateFlow(0L)
         val started = kotlinx.coroutines.CompletableDeferred<Unit>()

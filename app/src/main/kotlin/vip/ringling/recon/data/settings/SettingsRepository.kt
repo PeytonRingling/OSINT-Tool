@@ -39,6 +39,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val rescanKey = booleanPreferencesKey("auto_rescan")
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val opsecKey = booleanPreferencesKey("opsec")
+    private val reminders = booleanPreferencesKey("backup_reminders")
+    private val partialBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_partial_backup")
+    private val lastBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_backup")
     private val lockDelay = intPreferencesKey("lock_seconds")
     private val widget = booleanPreferencesKey("allow_locked_widget")
     private val redact = booleanPreferencesKey("redact_reports")
@@ -65,6 +68,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             lockSeconds = p[lockDelay]?.takeIf { it in listOf(30, 60, 300) } ?: 0,
             allowLockedWidget = p[widget] ?: false,
             redactReports = p[redact] ?: true,
+            backupReminders = p[reminders] ?: false,
+            lastBackup = p[lastBackupKey] ?: 0L,
+            lastPartialBackup = p[partialBackupKey] ?: 0L,
             loaded = true,
         )
     }.onEach { s ->
@@ -85,6 +91,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setAutoRescan(on: Boolean) = context.store.edit { it[rescanKey] = on }
     suspend fun setOpsec(on: Boolean) = context.store.edit { it[opsecKey] = on }
     suspend fun setLockSeconds(value: Int) = context.store.edit { it[lockDelay] = value }
+    suspend fun setReminders(on: Boolean) = context.store.edit { it[reminders] = on }
+    suspend fun recordBackup(partial: Boolean) = context.store.edit { it[if (partial) partialBackupKey else lastBackupKey] = System.currentTimeMillis() }
     suspend fun setWidget(value: Boolean) = context.store.edit { it[widget] = value }
     suspend fun setRedaction(value: Boolean) = context.store.edit { it[redact] = value }
     suspend fun setSecureScreen(on: Boolean) = context.store.edit { it[secureScreenKey] = on }

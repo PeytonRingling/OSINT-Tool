@@ -73,6 +73,7 @@ data class SettingsUiState(
     val dbStatus: vip.ringling.recon.data.db.DbStatus? = null,
     /** Usage line per metered key ("3 today · 140 of 1,000 this month"), counted on this device. */
     val quota: Map<ApiKeyId, String> = emptyMap(),
+    val storage: vip.ringling.recon.data.db.StorageStats = vip.ringling.recon.data.db.StorageStats(),
 ) {
     val keysSet: Int get() = ApiKeyId.entries.count { !keys[it].isNullOrBlank() }
 }
@@ -98,6 +99,7 @@ data class SettingsActions(
     val onOpsec: (Boolean) -> Unit = {},
     val onSecureScreen: (Boolean) -> Unit = {},
     val onLockDelay: (Int) -> Unit = {},
+    val onReminders: (Boolean) -> Unit = {},
     val onWidget: (Boolean) -> Unit = {},
     val onTemporary: (Boolean) -> Unit = {},
     val onRedaction: (Boolean) -> Unit = {},
@@ -375,6 +377,8 @@ private fun UpdatesSection(state: SettingsUiState, a: SettingsActions) {
                 UpdateState.Checking -> { Text("Checking GitHub…", color = sig.muted, style = MaterialTheme.typography.bodySmall); LinearProgressIndicator(Modifier.fillMaxWidth(), color = sig.signal, trackColor = sig.ledOff) }
                 is UpdateState.UpToDate -> Text("You're on the latest build.", color = sig.safeText, style = MaterialTheme.typography.bodyMedium)
                 is UpdateState.Available -> {
+                    Text("What’s new", style = MaterialTheme.typography.titleSmall)
+                    Text(u.info.changes ?: "No release notes provided for this build.", color = sig.text)
                     Text("Build ${u.info.build} is available · ${"%.1f".format(u.info.sizeBytes / 1_048_576.0)} MB" + (u.info.publishedAt?.let { " · ${it.take(10)}" } ?: ""), color = sig.signal, style = MaterialTheme.typography.bodyMedium)
                     SignalButton("Download and install", a.onInstallUpdate, Modifier.fillMaxWidth(), filled = true)
                 }
@@ -410,12 +414,26 @@ private fun DataSection(state: SettingsUiState, a: SettingsActions) {
         )
     }
     SysSection("Data") {
+        val stats = state.storage
+        val context = androidx.compose.ui.platform.LocalContext.current
+        fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Database · ${size(stats.fileBytes)}", style = MaterialTheme.typography.titleMedium)
+            Text("${stats.scans} scans · ${stats.logs} log entries · ${stats.cases} cases · ${stats.notes} notes · ${stats.watches} watches")
+            Text("Clearing history frees about ${size(stats.historyBytes)} for reuse inside the database. The file may keep its size.", color = sig.muted)
+            val date = state.settings.lastBackup
+            Text(if (date == 0L) "No complete backup recorded yet" else "Last complete backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(date)))
+            val partial = state.settings.lastPartialBackup
+            if (partial > 0L) Text("Last partial backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(partial)))
+        }
+        SwitchRow("Backup reminders", "Show an in-app reminder after 30 days or when no complete backup is recorded.", state.settings.backupReminders, a.onReminders)
+        Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("Scan history", color = sig.text, style = MaterialTheme.typography.titleSmall)
                 Text("${state.historyCount} saved on this device only", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             }
-            SignalButton("Clear", { confirm = true }, enabled = state.historyCount > 0, mono = true)
+            SignalButton("Clear", { confirm = true }, enabled = state.historyCount > 0 || stats.logs > 0, mono = true)
         }
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {

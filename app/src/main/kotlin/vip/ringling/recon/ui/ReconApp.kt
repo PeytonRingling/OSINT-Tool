@@ -107,11 +107,19 @@ fun ReconApp() {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
+    val preferences by main.settings.collectAsStateWithLifecycle()
+    val due = preferences.backupDue(System.currentTimeMillis())
+    var reminded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(due) {
+        if (due && !reminded) {
+            reminded = true
+            if (snackbar.showSnackbar("Encrypted backup due", actionLabel = "Open System") == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
+        }
+    }
     // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
-    val preferences by main.settings.collectAsStateWithLifecycle()
-    val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
+    val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onBackupSaved = main::backupSaved, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
     LaunchedEffect((updateState as? UpdateState.Available)?.info?.build) {
@@ -207,7 +215,7 @@ fun ReconApp() {
                         // Backups are always encrypted with a passphrase; an older plaintext backup still imports without one.
                         var partial by remember { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.data.BackupExport?>(null) }
                         fun saveBackup(file: vip.ringling.recon.data.BackupExport) {
-                            actions.saveFile("recon-backup-${java.time.LocalDate.now()}.recon", file.contents.toByteArray())
+                            actions.saveBackup("recon-backup-${java.time.LocalDate.now()}.recon", file.contents.toByteArray(), file.skipped > 0)
                         }
                         var exportPass by remember { androidx.compose.runtime.mutableStateOf(false) }
                         var importText by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -319,7 +327,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onReminders = vm::setReminders, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }

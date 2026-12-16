@@ -23,6 +23,7 @@ data class ReleaseInfo(
     val sha256: String?,
     val publishedAt: String?,
     val pageUrl: String?,
+    val changes: String? = null,
 )
 
 @Serializable private data class ReleaseJson(
@@ -72,7 +73,10 @@ class UpdateRepository @Inject constructor(private val http: Http, private val e
         val build = Regex("(?m)^build:\\s*(\\d+)").find(text)?.groupValues?.get(1)?.toIntOrNull()
             ?: throw UpdateException("The latest release doesn't say which build it is.")
         val sha = Regex("(?m)^sha256:\\s*([0-9a-fA-F]{64})").find(text)?.groupValues?.get(1)?.lowercase()
-        return ReleaseInfo(build, asset.url, asset.name, asset.size, sha, r.publishedAt, r.htmlUrl)
+        val changes = text.lineSequence().filter { it.startsWith("change: ") }
+            .map { it.removePrefix("change: ").trim() }.filter { it.isNotBlank() }
+            .take(6).joinToString("\n") { "• " + it.take(240) }.ifBlank { null }
+        return ReleaseInfo(build, asset.url, asset.name, asset.size, sha, r.publishedAt, r.htmlUrl, changes)
     }
 
     /** Streams the APK to [dest], reporting 0..1. Verifies size and SHA-256 (when published); a bad file is deleted. */

@@ -25,8 +25,12 @@ data class AppSettings(
     val loaded: Boolean = false,
     val lockSeconds: Int = 0,
     val allowLockedWidget: Boolean = false,
+    val backupReminders: Boolean = false,
+    val lastBackup: Long = 0L,
+    val lastPartialBackup: Long = 0L,
     val redactReports: Boolean = true,
 ) {
     /** App lock always hides the screen too, so turning off [secureScreen] alone never exposes a locked app. */
     val secureWindow: Boolean get() = secureScreen || appLock
+    fun backupDue(now: Long) = backupReminders && (lastBackup == 0L || now - lastBackup >= 30L * 86_400_000L)
 }

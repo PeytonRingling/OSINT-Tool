@@ -7,10 +7,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vip.ringling.recon.BuildConfig
-import vip.ringling.recon.data.HistoryRepository
 import vip.ringling.recon.data.secret.ApiKeys
 import vip.ringling.recon.data.update.UpdateManager
 import vip.ringling.recon.data.settings.SettingsRepository
@@ -20,10 +20,9 @@ import vip.ringling.recon.domain.ApiKeyId
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val repo: SettingsRepository,
-    private val history: HistoryRepository,
     private val apiKeys: ApiKeys,
     private val updates: UpdateManager,
-    private val snapshots: vip.ringling.recon.data.SnapshotRepository,
+    database: vip.ringling.recon.data.db.HistoryDb,
     private val backup: vip.ringling.recon.data.BackupManager,
     private val route: vip.ringling.recon.data.net.RouteTester,
     private val controller: vip.ringling.recon.data.ScanController,
@@ -62,12 +61,18 @@ class SettingsViewModel @Inject constructor(
             kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
         }
     }
-    private val usage = combine(history.records, updates.state, meter.usage, vip.ringling.recon.data.db.DbEncryption.statusFlow) { h, u, q, db -> Live(h.size, u, q, db) }
-    private data class Live(val history: Int, val update: vip.ringling.recon.data.update.UpdateState, val quota: Map<vip.ringling.recon.data.net.Metered, vip.ringling.recon.data.net.Usage>, val db: vip.ringling.recon.data.db.DbStatus?)
+    private val storage = database.storage().stats().map { counts ->
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val bytes = listOf("", "-wal", "-shm").sumOf { appContext.getDatabasePath("recon.db$it").length() }
+            counts.copy(fileBytes = bytes)
+        }
+    }
+    private val usage = combine(storage, updates.state, meter.usage, vip.ringling.recon.data.db.DbEncryption.statusFlow) { h, u, q, db -> Live(h, u, q, db) }
+    private data class Live(val storage: vip.ringling.recon.data.db.StorageStats, val update: vip.ringling.recon.data.update.UpdateState, val quota: Map<vip.ringling.recon.data.net.Metered, vip.ringling.recon.data.net.Usage>, val db: vip.ringling.recon.data.db.DbStatus?)
     val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, usage, clock) { s, k, x, _ ->
         val now = System.currentTimeMillis()
         val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, x.quota[m], now) + " · " + m.note }
-        SettingsUiState(s, k, x.history, BuildConfig.VERSION_NAME, updates.installedBuild, x.update, x.db, quota)
+        SettingsUiState(s, k, x.storage.scans, BuildConfig.VERSION_NAME, updates.installedBuild, x.update, x.db, quota, x.storage)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setTheme(m: ThemeMode) = viewModelScope.launch { repo.setTheme(m) }
@@ -83,6 +88,7 @@ class SettingsViewModel @Inject constructor(
     }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
     fun setLockDelay(value: Int) = viewModelScope.launch { repo.setLockSeconds(value) }
+    fun setReminders(value: Boolean) = viewModelScope.launch { repo.setReminders(value) }
     fun setWidget(value: Boolean) = viewModelScope.launch { repo.setWidget(value) }
     fun setRedaction(value: Boolean) = viewModelScope.launch { repo.setRedaction(value) }
     fun setTemporary(value: Boolean) {

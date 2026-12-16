@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -101,7 +102,7 @@ fun SignalLabel(text: String, modifier: Modifier = Modifier, color: Color = Reco
 @Composable
 fun StatusTag(text: String, tone: Tone, modifier: Modifier = Modifier) {
     val bg = if (tone == Tone.MUTED) ReconTheme.signal.muted.copy(alpha = 0.14f) else tone.fill().copy(alpha = if (tone == Tone.ALERT) 0.16f else 0.13f)
-    Box(modifier.height(22.dp).clip(RoundedCornerShape(5.dp)).background(bg).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.heightIn(min = 22.dp).clip(RoundedCornerShape(5.dp)).background(bg).padding(horizontal = 8.dp), contentAlignment = Alignment.Center) {
         Text(text.uppercase(), color = tone.textColor(), style = ReconType.tag, maxLines = 1)
     }
 }
@@ -114,11 +115,11 @@ fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Un
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
-                Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(7.dp)).background(if (on) sig.signal else Color.Transparent)
+                Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(7.dp)).background(if (on) sig.signal else Color.Transparent)
                     .clickable(role = Role.Tab, onClickLabel = label) { onSelect(i) }.semantics { this.selected = on },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(label.uppercase(), color = if (on) sig.onSignal else sig.muted, style = ReconType.button.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, fontSize = 11.sp), maxLines = 1)
+                Text(label.uppercase(), color = if (on) sig.onSignal else sig.muted, style = ReconType.button.copy(fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal, fontSize = 12.sp), maxLines = 3, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
             }
         }
     }
@@ -135,13 +136,13 @@ fun Led(on: Boolean, modifier: Modifier = Modifier, tone: Tone = Tone.SIGNAL) {
 @Composable
 fun LedSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, contentDescription: String, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
-    Box(modifier.heightIn(min = 48.dp).widthIn(min = 56.dp), contentAlignment = Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).widthIn(min = 56.dp)
+        .toggleable(checked, role = Role.Switch, onValueChange = onCheckedChange)
+        .semantics { this.contentDescription = contentDescription; stateDescription = if (checked) "On" else "Off" }, contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(width = 46.dp, height = 26.dp).clip(RoundedCornerShape(13.dp))
                 .background(if (checked) sig.signal.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-                .border(1.dp, if (checked) sig.signal.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(13.dp))
-                .clickable(role = Role.Switch, onClickLabel = contentDescription) { onCheckedChange(!checked) }
-                .semantics { this.contentDescription = contentDescription; stateDescription = if (checked) "On" else "Off" },
+                .border(1.dp, if (checked) sig.signal.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(13.dp)),
         ) {
             Box(
                 Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(3.dp).size(18.dp).clip(CircleShape)
@@ -157,7 +158,7 @@ fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, 
     val sig = ReconTheme.signal
     val fg = if (armed) sig.signal else Color(0xFF6F786C)
     Column(
-        modifier.height(if (wide) 64.dp else 84.dp).clip(RoundedCornerShape(10.dp))
+        modifier.heightIn(min = if (wide) 64.dp else 84.dp).clip(RoundedCornerShape(10.dp))
             .background(if (armed) sig.signal.copy(alpha = 0.07f) else Color(0xFF0A0D0B))
             .border(1.dp, if (armed) sig.signal.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Switch, onClickLabel = name, onClick = onClick)
