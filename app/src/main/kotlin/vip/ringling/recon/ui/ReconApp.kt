@@ -234,7 +234,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }
@@ -258,6 +258,7 @@ fun ReconApp() {
                             vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
                         } else detail()
                     }
+                    composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.popBackStack() }) }
                     composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.popBackStack() }) }
                     composable("finding/{id}") {
                         val vm: DetailViewModel = hiltViewModel()

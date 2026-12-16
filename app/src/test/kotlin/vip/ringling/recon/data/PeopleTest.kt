@@ -122,7 +122,7 @@ class PeopleTest {
             "/npi/" to { json(fixture("npi_people.json")) }, "/oa/" to { json(fixture("openalex_people.json")) },
         )
         try {
-            val keys = InMemoryApiKeys(mapOf(ApiKeyId.FEC to "k123"))
+            val keys = InMemoryApiKeys(mapOf(ApiKeyId.FEC to "k123", ApiKeyId.OPENALEX to " oa-key "))
             val out = PeopleSource(Http(), srv.endpoints(), keys).also { it.retryDelayUnitMs = 0 }.collect(person)
             assertTrue(out.count { it.isPersonMatch } >= 16, out.map { it.id }.toString())
             assertTrue(listOf("news-", "bsky-", "github-ghopper", "finra-6808119", "sec-0001493152", "fec-summary").all { p -> out.any { it.id.startsWith("PEOPLE-hit-$p") } }, out.map { it.id }.toString())
@@ -130,6 +130,7 @@ class PeopleTest {
             assertTrue(wiki.imageUrl != null && wiki.detail.contains("Grace Brewster Hopper") && wiki.url == "https://en.wikipedia.org/wiki/Grace_Hopper", wiki.detail)
             assertTrue(out.any { it.id == "PEOPLE-court-error" && "Rate-limited" in it.detail } && out.any { it.id == "PEOPLE-links" } && out.any { it.id == "PEOPLE-finders" })
             assertTrue(router.seen.any { it.path!!.startsWith("/fec/v1/schedules/schedule_a/") && "api_key=k123" in it.path!! && "contributor_name=Grace%20Hopper" in it.path!! }, router.seen.map { it.path }.toString())
+            assertTrue(router.seen.any { it.path!!.startsWith("/oa/authors") && "api_key=oa-key" in it.path!! }, "a saved OpenAlex key is sent, trimmed")
             val wd = router.seen.first { it.path!!.startsWith("/wd/") }.path!!
             assertTrue("haswbstatement%3AP31%3DQ5" in wd || "haswbstatement:P31=Q5" in wd, wd)
             assertTrue(router.seen.first { it.path!!.startsWith("/orcid/") }.path!!.contains("given-names%3AGrace"), "ORCID query uses first and last name")
@@ -143,6 +144,7 @@ class PeopleTest {
         try {
             val out = PeopleSource(Http(), srv.endpoints(), InMemoryApiKeys()).also { it.retryDelayUnitMs = 0 }.collect(person)
             assertTrue(router.seen.any { it.path!!.startsWith("/fec/") && "api_key=DEMO_KEY" in it.path!! })
+            assertTrue(router.seen.any { it.path!!.startsWith("/oa/authors") && "api_key" !in it.path!! }, "no OpenAlex key: the free tier, no api_key parameter")
             assertEquals(0, out.count { it.isPersonMatch }); assertTrue(out.any { it.id == "PEOPLE-wikidata-none" } && out.any { it.id == "PEOPLE-fec-none" })
         } finally { srv.shutdown() }
     }

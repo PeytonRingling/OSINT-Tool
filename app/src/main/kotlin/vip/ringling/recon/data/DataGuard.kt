@@ -25,6 +25,7 @@ class DataGuard @Inject constructor(
     private val settings: SettingsRepository,
     private val handled: HandledRepository,
     private val keys: ApiKeys,
+    private val siteChoices: vip.ringling.recon.data.sources.identity.SiteChoices,
 ) {
     /** Deletes scans (history rows and their Log snapshots) older than [days]; 0 keeps everything. Cases, notes and the watchlist are untouched. */
     suspend fun purgeOlderThan(days: Int, now: Long = System.currentTimeMillis()) {
@@ -33,12 +34,13 @@ class DataGuard @Inject constructor(
         scans.deleteBefore(cutoff); snapshots.deleteBefore(cutoff)
     }
 
-    /** Deletes scans, snapshots, cases, notes, the watchlist, handled flags, API keys, settings and downloaded updates; cancels background work. */
+    /** Deletes scans, snapshots, cases, notes, the watchlist, handled flags, API keys, settings, username-site choices and downloaded updates; cancels background work. */
     suspend fun wipeEverything() = withContext(Dispatchers.IO) {
         db.clearAllTables()
         handled.clear()
         ApiKeyId.entries.forEach { keys.set(it, "") }
         settings.reset()
+        siteChoices.reset()
         WatchScheduler.sync(context, false)
         runCatching { File(context.cacheDir, "updates").deleteRecursively() }
         Unit

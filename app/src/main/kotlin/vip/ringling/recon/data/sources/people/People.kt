@@ -416,7 +416,8 @@ class PeopleSource @Inject constructor(
     }
 
     private suspend fun openAlex(name: String): List<Finding> {
-        val url = "${endpoints.openAlex}/authors".toHttpUrl().newBuilder().addQueryParameter("search", name).addQueryParameter("per-page", "5").build()
+        val url = "${endpoints.openAlex}/authors".toHttpUrl().newBuilder().addQueryParameter("search", name).addQueryParameter("per-page", "5")
+            .apply { keys.get(ApiKeyId.OPENALEX)?.let { addQueryParameter("api_key", it.trim()) } }.build()
         return PeopleParsers.openAlex(get(url, "Accept" to "application/json"))
     }
 
