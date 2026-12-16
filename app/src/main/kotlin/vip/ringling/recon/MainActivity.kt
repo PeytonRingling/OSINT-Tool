@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
             if (!ready) {
-                ReconTheme { androidx.compose.material3.Text("Loading Recon…") }
+                ReconTheme { StartupGate(policies::retryLoad) }
             } else {
                 LockGate(locked, lockScreen = {
                     ReconTheme { LockScreen(onUnlock = ::promptUnlock) }
@@ -150,3 +150,23 @@ class MainActivity : ComponentActivity() {
 
 internal fun acceptUnlock(attempt: Int, generation: Int, state: Lifecycle.State) =
     attempt == generation && state.isAtLeast(Lifecycle.State.STARTED)
+
+@androidx.compose.runtime.Composable
+internal fun StartupGate(retry: () -> Unit) {
+    var attempt by androidx.compose.runtime.remember { androidx.compose.runtime.mutableIntStateOf(0) }
+    var stalled by androidx.compose.runtime.remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(attempt) {
+        kotlinx.coroutines.delay(6_000)
+        stalled = true
+    }
+    androidx.compose.material3.Surface {
+        androidx.compose.foundation.layout.Column {
+            androidx.compose.material3.Text(if (stalled) "Settings unavailable. Recon stays locked until your privacy settings load." else "Loading Recon…")
+            if (stalled) androidx.compose.material3.Button(onClick = {
+                stalled = false
+                attempt++
+                retry()
+            }) { androidx.compose.material3.Text("Retry") }
+        }
+    }
+}

@@ -33,6 +33,7 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
         // Age-based deletion runs at every launch and whenever the setting changes; the daily case re-scan is (re)scheduled to match the setting.
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             settingsRepo.settings.filter { it.loaded }.map { it.retentionDays to it.autoRescan }.distinctUntilChanged().collect { (days, rescan) ->
+                runCatching { vip.ringling.recon.data.RetentionWorker.sync(this@ReconApp, days) }
                 runCatching { dataGuard.get().purgeOlderThan(days) }
                 runCatching { vip.ringling.recon.data.watch.AutoRescanScheduler.sync(this@ReconApp, rescan) } // WorkManager may be absent (e.g. under test)
             }

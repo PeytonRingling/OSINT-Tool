@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -39,7 +41,10 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val opsecKey = booleanPreferencesKey("opsec")
     private val secureScreenKey = booleanPreferencesKey("secure_screen")
 
-    val settings: Flow<AppSettings> = context.store.data.map { p ->
+    private val retries = MutableStateFlow(0L)
+    fun retryLoad() { retries.value++ }
+
+    val settings: Flow<AppSettings> = restartable(retries, context.store.data).map { p ->
         AppSettings(
             themeMode = p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             dynamicColor = p[dynamicKey] ?: false,
@@ -56,10 +61,6 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             secureScreen = p[secureScreenKey] ?: true,
             loaded = true,
         )
-    }.retryWhen { cause, _ ->
-        if (cause !is java.io.IOException) return@retryWhen false
-        kotlinx.coroutines.delay(1000)
-        true
     }.onEach { s ->
         // Publish only after applying the saved privacy policy. Until then the network remains blocked.
         vip.ringling.recon.data.net.Opsec.on = s.opsec
@@ -81,4 +82,14 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setOnboarded(on: Boolean = true) = context.store.edit { it[onboardedKey] = on }
     /** Forget every setting (used by "Wipe everything"). */
     suspend fun reset() { context.store.edit { it.clear() } }
+}
+
+/** Retry cancels a stalled collection as well as the backoff after a read error. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun <T> restartable(attempts: Flow<Long>, source: Flow<T>): Flow<T> = attempts.flatMapLatest {
+    source.retryWhen { cause, _ ->
+        if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) return@retryWhen false
+        kotlinx.coroutines.delay(10_000L)
+        true
+    }
 }

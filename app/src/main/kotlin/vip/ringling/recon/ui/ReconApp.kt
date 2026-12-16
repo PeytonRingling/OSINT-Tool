@@ -207,30 +207,71 @@ fun ReconApp() {
                         var exportPass by remember { androidx.compose.runtime.mutableStateOf(false) }
                         var importText by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
                         var importError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
-                        fun importNow(text: String, pass: CharArray?) = scope.launch {
-                            val r = vm.importBackup(text, pass)
-                            val e = r.exceptionOrNull()
-                            if (e is vip.ringling.recon.data.BackupManager.PassphraseNeeded || e is vip.ringling.recon.data.BackupCrypto.WrongPassphrase) {
-                                importText = text; importError = if (pass == null) null else e.message
+                        var plan by remember { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.data.RestorePlan?>(null) }
+                        var task by remember { androidx.compose.runtime.mutableStateOf<kotlinx.coroutines.Job?>(null) }
+                        var progress by remember { androidx.compose.runtime.mutableStateOf("") }
+                        fun work(label: String, block: suspend () -> Unit) {
+                            progress = label
+                            task = scope.launch {
+                                try {
+                                    block()
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (changed: vip.ringling.recon.data.ReviewChanged) {
+                                    plan = changed.updated
+                                } catch (_: vip.ringling.recon.data.BackupLimit) {
+                                    scope.launch { snackbar.showSnackbar("Backup exceeds the 16 MiB limit.") }
+                                } catch (_: Exception) {
+                                    scope.launch { snackbar.showSnackbar("Could not open or restore this backup.") }
+                                } finally { progress = "" }
+                            }
+                        }
+                        suspend fun inspect(text: String, pass: CharArray?) {
+                            val result = vm.preview(text, pass)
+                            val error = result.exceptionOrNull()
+                            if (error is vip.ringling.recon.data.BackupManager.PassphraseNeeded || error is vip.ringling.recon.data.BackupCrypto.WrongPassphrase) {
+                                importText = text
+                                importError = if (pass == null) null else error.message
                             } else {
-                                importText = null; importError = null
-                                snackbar.showSnackbar(r.fold({ "Imported ${it.scans} scans, ${it.cases} cases, ${it.watch} watched" +
-                                    if (it.schedulingFailed) ". Watch scheduling failed. Retry the import." else "" }, { "Import failed: ${it.message}" }))
+                                importText = null
+                                importError = null
+                                plan = result.getOrThrow()
                             }
                         }
                         val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
-                            if (uri != null) scope.launch {
+                            if (uri != null) work("Reading and checking backup…") {
                                 val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                                    try {
-                                        ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-                                    } catch (_: java.io.IOException) {
-                                        null
-                                    } catch (_: SecurityException) {
-                                        null
-                                    }
+                                    requireNotNull(ctx.contentResolver.openInputStream(uri)).use { vip.ringling.recon.data.readBackup(it) }
                                 }
-                                if (text == null) snackbar.showSnackbar("Couldn't read that file") else importNow(text, null)
+                                inspect(text, null)
                             }
+                        }
+                        if (progress.isNotEmpty()) androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { task?.cancel() }, title = { Text(progress) },
+                            text = { androidx.compose.material3.LinearProgressIndicator() },
+                            confirmButton = { androidx.compose.material3.TextButton(onClick = { task?.cancel() }) { Text("Cancel") } },
+                        )
+                        plan?.let { preview ->
+                            fun applyPlan(merge: Boolean) {
+                                plan = null
+                                work("Restoring backup…") {
+                                    val summary = vm.restore(preview, merge).getOrThrow()
+                                    scope.launch { snackbar.showSnackbar("Imported ${summary.scans} scans, ${summary.cases} cases, ${summary.watch} watches." +
+                                        if (summary.schedulingFailed) " Watch scheduling failed. Retry the import." else "") }
+                                }
+                            }
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { plan = null },
+                                title = { Text(if (preview.refreshed) "Local records changed. Review again" else "Review backup") },
+                                text = { Text(preview.description) },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { plan = null }) { Text("Cancel") } },
+                                confirmButton = {
+                                    androidx.compose.foundation.layout.Column {
+                                        androidx.compose.material3.TextButton(onClick = { applyPlan(false) }) { Text("Import new only") }
+                                        if (preview.conflicts > 0) androidx.compose.material3.TextButton(onClick = { applyPlan(true) }) { Text("Merge matching records") }
+                                    }
+                                },
+                            )
                         }
                         if (exportPass) vip.ringling.recon.ui.settings.PassphraseDialog(
                             "Encrypt backup", "Scans, cases, notes and the watchlist are encrypted with this passphrase. You'll need it to restore.", confirm = true,
@@ -243,6 +284,8 @@ fun ReconApp() {
                                     if (file.skipped == 0) saveBackup(file) else partial = file
                                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                                     throw cancelled
+                                } catch (_: vip.ringling.recon.data.BackupLimit) {
+                                    snackbar.showSnackbar("Backup exceeds the 16 MiB restore limit. No file was written.")
                                 } catch (_: Exception) {
                                     snackbar.showSnackbar("Could not prepare the backup. No file was written.")
                                 }
@@ -260,11 +303,11 @@ fun ReconApp() {
                                 dismissButton = { androidx.compose.material3.TextButton(onClick = { partial = null }) { Text("Cancel") } },
                             )
                         }
-                        importText?.let { text ->
+                        if (progress.isEmpty()) importText?.let { text ->
                             vip.ringling.recon.ui.settings.PassphraseDialog(
                                 "Open backup", "This backup is encrypted. Enter the passphrase it was saved with.", confirm = false, error = importError,
                                 onDismiss = { importText = null; importError = null },
-                            ) { pass -> importNow(text, pass) }
+                            ) { pass -> work("Decrypting and checking backup…") { inspect(text, pass) } }
                         }
                         SettingsScreen(
                             st,

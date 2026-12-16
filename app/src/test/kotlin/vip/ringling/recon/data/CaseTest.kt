@@ -8,6 +8,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -75,6 +76,55 @@ class CaseTest {
         db.close()
     }
 
+    @Test fun retryCancelsAStalledRead() = runTest {
+        val attempts = kotlinx.coroutines.flow.MutableStateFlow(0L)
+        val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val source = kotlinx.coroutines.flow.flow {
+            if (attempts.value == 0L) {
+                started.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            }
+            emit("loaded")
+        }
+        val loaded = async { vip.ringling.recon.data.settings.restartable(attempts, source).first() }
+        started.await()
+        attempts.value = 1L
+        assertEquals("loaded", loaded.await())
+    }
+
+    @Test fun changedConflictRequiresANewReviewEvenWhenCountIsUnchanged() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val manager = BackupManager(db)
+        val row = vip.ringling.recon.data.db.ScanEntity("one", "original", "USERNAME", 1, "[]", 1)
+        db.scans().insert(row)
+        val preview = manager.preview(manager.export(), null).getOrThrow()
+        db.scans().insert(row.copy(query = "changed"))
+        val stale = manager.restore(preview, true).exceptionOrNull() as ReviewChanged
+        assertEquals("changed", db.scans().find("one")?.query)
+        assertTrue(stale.updated.refreshed)
+        manager.restore(stale.updated, true).getOrThrow()
+        assertEquals(row, db.scans().find("one"))
+        db.close()
+    }
+
+    @Test fun boundedReadAndConflictPreviewProtectExistingRows() = runTest {
+        assertEquals("abc", readBackup("abc".byteInputStream(), 3))
+        kotlin.test.assertFailsWith<BackupLimit> { readBackup("abcd".byteInputStream(), 3) }
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val manager = BackupManager(db)
+        val row = vip.ringling.recon.data.db.ScanEntity("one", "original", "USERNAME", 1, "[]", 1)
+        db.scans().insert(row)
+        val text = manager.export()
+        db.scans().insert(row.copy(query = "local"))
+        val preview = manager.preview(text, null).getOrThrow()
+        assertEquals(1, preview.conflicts)
+        assertEquals(0, manager.restore(preview, false).getOrThrow().scans)
+        assertEquals("local", db.scans().find("one")?.query)
+        manager.restore(preview, true).getOrThrow()
+        assertEquals(row, db.scans().find("one"))
+        db.close()
+    }
+
     @Test fun damagedRowsAreReportedAndTheRestCanBeRestored() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
         val manager = BackupManager(db)
@@ -93,6 +143,10 @@ class CaseTest {
         assertEquals(listOf(good), db.scans().all().first())
         val warning = manager.import(manager.export()) { error("WorkManager unavailable") }.getOrThrow()
         assertTrue(warning.schedulingFailed)
+        val again = manager.preview(manager.export(), null).getOrThrow()
+        val retry = manager.restore(again, false) { scheduled++ }.getOrThrow()
+        assertEquals(0, retry.watch)
+        assertEquals(2, scheduled)
         assertEquals(1, db.watches().snapshot().size)
         db.close()
     }
