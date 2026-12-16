@@ -5,6 +5,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.flow.onEach
 import okhttp3.mockwebserver.MockResponse
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +28,18 @@ import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.ScanInput
 
 class SiteControlsTest {
+    @Test fun statusRefreshesWithoutChangingChoices() = runTest {
+        val health = InMemorySiteHealth()
+        val sites = vip.ringling.recon.data.sources.identity.SiteListProvider {
+            listOf(Site("Example", "https://example.org/{u}"))
+        }
+        val states = vip.ringling.recon.ui.settings.siteRows(sites, InMemorySiteChoices(), health)
+            .take(2).onEach {
+                repeat(SiteHealth.STREAK_LIMIT) { health.record("Example", false) }
+            }.toList()
+        assertEquals(listOf(SiteStatus.WORKING, SiteStatus.BLOCKED), states.map { it.single().status })
+    }
+
     @Test fun statusComesFromTheBundledListThenThisPhonesHealth() {
         val health = InMemorySiteHealth().apply { repeat(SiteHealth.STREAK_LIMIT) { record("Walled", conclusive = false, now = 1_000) } }
         val sites = listOf(Site("zeta", "https://z.example/{u}"), Site("Walled", "https://w.example/{u}"), Site("Gone", "https://g.example/{u}", disabled = "Shut down in 2021 (checked 2026-12-16)"))

@@ -75,6 +75,28 @@ class CaseTest {
         db.close()
     }
 
+    @Test fun damagedRowsAreReportedAndTheRestCanBeRestored() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val manager = BackupManager(db)
+        val good = vip.ringling.recon.data.db.ScanEntity("ok", "alice", "USERNAME", 1, "[]", 1)
+        db.scans().insert(good)
+        db.scans().insert(good.copy(id = "legacy", type = "UNKNOWN"))
+        db.scans().insert(good.copy(id = "broken", findingsJson = "{}"))
+        db.watches().upsert(vip.ringling.recon.data.db.WatchEntity("alice", "alice", "USERNAME", "null", 0, 1))
+        val file = manager.prepareEncrypted("backup passphrase".toCharArray())
+        assertEquals(2, file.skipped)
+        assertEquals(3, db.scans().all().first().size)
+        db.clearAllTables()
+        var scheduled = 0
+        manager.import(file.contents, "backup passphrase".toCharArray()) { scheduled++ }.getOrThrow()
+        assertEquals(1, scheduled)
+        assertEquals(listOf(good), db.scans().all().first())
+        val warning = manager.import(manager.export()) { error("WorkManager unavailable") }.getOrThrow()
+        assertTrue(warning.schedulingFailed)
+        assertEquals(1, db.watches().snapshot().size)
+        db.close()
+    }
+
     @Test fun invalidRowsAndLateDatabaseFailuresDoNotPartiallyImport() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
         val manager = BackupManager(db)
@@ -88,7 +110,9 @@ class CaseTest {
         assertTrue(manager.import(backup(second.copy(findingsJson = "{}"))).isFailure)
         assertTrue(db.scans().all().first().isEmpty())
         db.openHelper.writableDatabase.execSQL("CREATE TRIGGER reject_watch BEFORE INSERT ON watch BEGIN SELECT RAISE(ABORT, 'test'); END")
-        val failure = manager.import(backup(second)).exceptionOrNull()
+        var scheduled = false
+        val failure = manager.import(backup(second)) { scheduled = true }.exceptionOrNull()
+        assertFalse(scheduled)
         assertTrue(failure != null && failure.message.orEmpty().contains("test"))
         assertTrue(db.scans().all().first().isEmpty())
         db.scans().insert(vip.ringling.recon.data.db.ScanEntity("bad", "x", "UNKNOWN", 1, "[]", 1))

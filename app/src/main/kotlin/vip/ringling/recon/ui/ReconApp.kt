@@ -200,6 +200,10 @@ fun ReconApp() {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         val scope = androidx.compose.runtime.rememberCoroutineScope()
                         // Backups are always encrypted with a passphrase; an older plaintext backup still imports without one.
+                        var partial by remember { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.data.BackupExport?>(null) }
+                        fun saveBackup(file: vip.ringling.recon.data.BackupExport) {
+                            actions.saveFile("recon-backup-${java.time.LocalDate.now()}.recon", file.contents.toByteArray())
+                        }
                         var exportPass by remember { androidx.compose.runtime.mutableStateOf(false) }
                         var importText by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
                         var importError by remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
@@ -210,7 +214,8 @@ fun ReconApp() {
                                 importText = text; importError = if (pass == null) null else e.message
                             } else {
                                 importText = null; importError = null
-                                snackbar.showSnackbar(r.fold({ "Imported ${it.scans} scans, ${it.cases} cases, ${it.watch} watched" }, { "Import failed: ${it.message}" }))
+                                snackbar.showSnackbar(r.fold({ "Imported ${it.scans} scans, ${it.cases} cases, ${it.watch} watched" +
+                                    if (it.schedulingFailed) ". Watch scheduling failed. Retry the import." else "" }, { "Import failed: ${it.message}" }))
                             }
                         }
                         val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
@@ -230,7 +235,31 @@ fun ReconApp() {
                         if (exportPass) vip.ringling.recon.ui.settings.PassphraseDialog(
                             "Encrypt backup", "Scans, cases, notes and the watchlist are encrypted with this passphrase. You'll need it to restore.", confirm = true,
                             onDismiss = { exportPass = false },
-                        ) { pass -> exportPass = false; scope.launch { actions.saveFile("recon-backup-${java.time.LocalDate.now()}.recon", vm.encryptedBackup(pass).toByteArray()) } }
+                        ) { pass ->
+                            exportPass = false
+                            scope.launch {
+                                try {
+                                    val file = vm.encryptedBackup(pass)
+                                    if (file.skipped == 0) saveBackup(file) else partial = file
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (_: Exception) {
+                                    snackbar.showSnackbar("Could not prepare the backup. No file was written.")
+                                }
+                            }
+                        }
+                        partial?.let { file ->
+                            androidx.compose.material3.AlertDialog(
+                                onDismissRequest = { partial = null },
+                                title = { Text("Incomplete backup") },
+                                text = { Text("Skipped ${file.skipped} invalid records. They remain on this device. Save the remaining data?") },
+                                confirmButton = { androidx.compose.material3.TextButton(onClick = {
+                                    partial = null
+                                    saveBackup(file)
+                                }) { Text("Save remaining data") } },
+                                dismissButton = { androidx.compose.material3.TextButton(onClick = { partial = null }) { Text("Cancel") } },
+                            )
+                        }
                         importText?.let { text ->
                             vip.ringling.recon.ui.settings.PassphraseDialog(
                                 "Open backup", "This backup is encrypted. Enter the passphrase it was saved with.", confirm = false, error = importError,

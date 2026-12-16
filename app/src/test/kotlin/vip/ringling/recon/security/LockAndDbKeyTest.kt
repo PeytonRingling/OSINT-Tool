@@ -38,6 +38,30 @@ import vip.ringling.recon.ui.theme.ReconTheme
 class LockGateTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun pendingFilesSurviveRelockAndAreConsumedOnce() {
+        var locked by mutableStateOf(false)
+        lateinit var pending: vip.ringling.recon.ui.PendingExports
+        rule.setContent {
+            ReconTheme {
+                LockGate(locked, lockScreen = { LockScreen(onUnlock = { locked = false }) }) {
+                    pending = androidx.lifecycle.viewmodel.compose.viewModel()
+                }
+            }
+        }
+        rule.runOnIdle {
+            pending.stageJson("report")
+            pending.stageFile("backup".toByteArray())
+            locked = true
+        }
+        rule.onNodeWithText("Unlock").performClick()
+        rule.runOnIdle {
+            assertEquals("report", pending.takeJson()?.decodeToString())
+            assertEquals("backup", pending.takeFile()?.decodeToString())
+            assertEquals(null, pending.takeJson())
+            assertEquals(null, pending.takeFile())
+        }
+    }
+
     @Test fun relockingRemovesContentAndRestoresSaveableStateAfterUnlock() {
         var locked by mutableStateOf(false)
         rule.setContent {

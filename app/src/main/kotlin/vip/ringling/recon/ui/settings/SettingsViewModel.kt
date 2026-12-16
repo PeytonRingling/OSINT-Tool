@@ -42,8 +42,10 @@ class SettingsViewModel @Inject constructor(
         android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
     }
     suspend fun testRoute() = route.test()
-    suspend fun encryptedBackup(passphrase: CharArray): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.exportEncrypted(passphrase) } finally { passphrase.fill(' ') } }
-    suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.import(text, passphrase) } finally { passphrase?.fill(' ') } }
+    suspend fun encryptedBackup(passphrase: CharArray): vip.ringling.recon.data.BackupExport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.prepareEncrypted(passphrase) } finally { passphrase.fill(' ') } }
+    suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try {
+        backup.import(text, passphrase) { vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true) }
+    } finally { passphrase?.fill(' ') } }
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
     private val clock = kotlinx.coroutines.flow.flow {
         while (true) {

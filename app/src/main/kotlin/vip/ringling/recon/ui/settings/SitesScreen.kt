@@ -32,7 +32,8 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.stateIn
 import vip.ringling.recon.data.sources.identity.SiteChoices
 import vip.ringling.recon.data.sources.identity.SiteControls
@@ -57,10 +58,19 @@ data class SitesUiState(val query: String = "", val rows: List<SiteRow> = emptyL
     val blocked: Int get() = rows.count { it.status == SiteStatus.BLOCKED }
 }
 
+// Refresh stored status and expired retry windows while the screen is observed.
+internal fun siteRows(sites: SiteListProvider, choices: SiteChoices, health: SiteHealth) =
+    combine(choices.off, flow {
+        while (true) {
+            emit(Unit)
+            delay(15_000L)
+        }
+    }) { off, _ -> SiteControls.rows(sites.load(), off, health) }
+
 @HiltViewModel
 class SitesViewModel @Inject constructor(private val sites: SiteListProvider, private val choices: SiteChoices, private val health: SiteHealth) : ViewModel() {
     private val query = MutableStateFlow("")
-    private val rows = choices.off.map { off -> SiteControls.rows(sites.load(), off, health) }.flowOn(Dispatchers.Default)
+    private val rows = siteRows(sites, choices, health).flowOn(Dispatchers.Default)
     val state: StateFlow<SitesUiState> = combine(query, rows) { q, r -> SitesUiState(q, r, loaded = true) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SitesUiState())
 
