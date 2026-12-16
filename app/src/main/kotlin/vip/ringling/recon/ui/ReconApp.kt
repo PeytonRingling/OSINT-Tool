@@ -92,7 +92,11 @@ fun ReconRoot(vm: MainViewModel = hiltViewModel()) {
         }
         val me by vm.me.collectAsStateWithLifecycle()
         CompositionLocalProvider(LocalUserLocation provides me, LocalMapLayer provides MapLayerState(settings.mapSatellite, vm::setMapSatellite), vip.ringling.recon.ui.components.LocalOpsecImages provides settings.opsec) {
-            Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) { ReconApp() }
+            val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                if (session != null) Text("Temporary session · End in System")
+                androidx.compose.runtime.key(session) { ReconApp() }
+            }
         }
     }
 }
@@ -106,7 +110,8 @@ fun ReconApp() {
     // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
-    val actions = rememberReconActions(snackbar, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
+    val preferences by main.settings.collectAsStateWithLifecycle()
+    val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
     LaunchedEffect((updateState as? UpdateState.Available)?.info?.build) {
@@ -312,7 +317,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onSites = { nav.navigate("settings/sites") }),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = vm::setTemporary, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }
@@ -404,7 +409,7 @@ private fun ResultsEntry(nav: NavHostController, actions: ReconActions, pad: Pad
     vip.ringling.recon.ui.results.ResultsRoute(
         pad, onBack = { nav.popBackStack() }, onFinding = { f -> nav.navigate("finding/${f.id}") },
         onExport = { st -> st.input?.let { actions.exportScan(it, st.findings) } }, onPin = { st -> st.input?.let(onPin) }, onPivot = actions.detail.onPivot,
-        onReport = { st -> st.input?.let { i -> val now = System.currentTimeMillis(); actions.saveFile(vip.ringling.recon.domain.ScanReport.fileName(i, now), vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.ScanReport.markdown(i, st.findings, now), vip.ringling.recon.domain.ScanReport.cover(i, st.findings, now))) } },
+        onReport = { st -> st.input?.let { i -> val now = System.currentTimeMillis(); if (actions.redacted) actions.saveFile("recon-summary.pdf", vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(st.findings))) else actions.saveFile(vip.ringling.recon.domain.ScanReport.fileName(i, now), vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.ScanReport.markdown(i, st.findings, now), vip.ringling.recon.domain.ScanReport.cover(i, st.findings, now))) } },
         wide = wide,
     )
 }

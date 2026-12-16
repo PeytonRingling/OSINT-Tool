@@ -5,6 +5,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import vip.ringling.recon.data.db.CaseFileDao
 import vip.ringling.recon.data.db.CaseFileEntity
 import vip.ringling.recon.data.db.CaseNoteEntity
@@ -16,8 +17,12 @@ import vip.ringling.recon.domain.InputType
 
 /** Cases (dossiers): a name, a set of targets and notes. Room-backed, on-device only. Registry findings never enter a case: only the ZIP itself can. */
 @Singleton
-class CaseFileRepository @Inject constructor(private val dao: CaseFileDao) {
-    val cases: Flow<List<CaseFile>> = combine(dao.cases(), dao.targets(), dao.notes()) { cs, ts, ns ->
+class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
+    private val dao: CaseFileDao get() = TemporarySession.database.value?.caseFiles() ?: stored
+    val savedCases = observe(stored)
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val cases = TemporarySession.database.flatMapLatest { db -> if (db == null) savedCases else observe(db.caseFiles()) }
+    private fun observe(dao: CaseFileDao): Flow<List<CaseFile>> = combine(dao.cases(), dao.targets(), dao.notes()) { cs, ts, ns ->
         cs.mapIndexed { i, c ->
             CaseFile(
                 c.id, c.name, c.createdAt, i + 1,
@@ -51,5 +56,21 @@ class CaseFileRepository @Inject constructor(private val dao: CaseFileDao) {
 
     companion object {
         fun normalizeTags(raw: List<String>): List<String> = raw.flatMap { it.split(',') }.map { it.trim().lowercase().take(24) }.filter { it.isNotEmpty() }.distinct().take(8)
+    }
+}
+
+/** Never persist this selection. Every new session gets an empty, independent database. */
+object TemporarySession {
+    private val current = kotlinx.coroutines.flow.MutableStateFlow<vip.ringling.recon.data.db.HistoryDb?>(null)
+    val database: kotlinx.coroutines.flow.StateFlow<vip.ringling.recon.data.db.HistoryDb?> = current
+    val active get() = current.value != null
+
+    @Synchronized fun set(context: android.content.Context, enabled: Boolean) {
+        if (enabled == active) return
+        val old = current.value
+        current.value = if (enabled) androidx.room.Room.inMemoryDatabaseBuilder(
+            context.applicationContext, vip.ringling.recon.data.db.HistoryDb::class.java,
+        ).build() else null
+        old?.close()
     }
 }

@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
     private var ready by mutableStateOf(false)
     private var locked by mutableStateOf(true)
     private var lockEnabled = true
+    private var graceUntil = 0L
+    private var timeoutSeconds = 0
     private var generation = 0
     private var authenticating = false
 
@@ -51,7 +53,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            policies.settings.map { it.appLock to it.secureWindow }.distinctUntilChanged().collect { (on, secure) ->
+            policies.settings.map { Triple(it.appLock, it.secureWindow, it.lockSeconds) }.distinctUntilChanged().collect { (on, secure, seconds) ->
+                if (timeoutSeconds != seconds) graceUntil = 0
+                timeoutSeconds = seconds
                 lockEnabled = on
                 if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -74,11 +78,16 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        if (locked && withinGrace(graceUntil, android.os.SystemClock.elapsedRealtime())) locked = false
+        graceUntil = 0L
         enter()
     }
 
     override fun onStop() {
         if (lockEnabled) {
+            // Cover immediately. Only an already unlocked activity may resume without a new prompt.
+            graceUntil = if (ready && !locked && timeoutSeconds > 0)
+                android.os.SystemClock.elapsedRealtime() + timeoutSeconds * 1000L else 0L
             generation++
             authenticating = false
             locked = true
@@ -170,3 +179,5 @@ internal fun StartupGate(retry: () -> Unit) {
         }
     }
 }
+
+internal fun withinGrace(until: Long, now: Long) = until > 0 && now < until

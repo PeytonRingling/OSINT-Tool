@@ -58,7 +58,7 @@ fun CaseDetailRoute(
     var dialog by rememberSaveable { mutableStateOf("") }
     val stamp = remember { java.time.LocalDate.now().toString() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun report() = CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)
+    fun report() = if (actions.redacted) redactedCase(c.file.targets.size, c.events.size) else CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)
     fun cover(): PdfWriter.Cover {
         val exposure = vip.ringling.recon.domain.CaseLogic.exposure(c.states)
         val edges = vip.ringling.recon.domain.CaseLogic.edges(c.states.map { it.target }).count { it.kind != vip.ringling.recon.domain.EdgeKind.NONE }
@@ -85,10 +85,10 @@ fun CaseDetailRoute(
                 onRun(p.query)
             },
             onAddNote = vm::addNote, onDeleteNote = { vm.deleteNote(it.id) },
-            onSaveMarkdown = { actions.saveFile("recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
-            onSavePdf = { actions.saveFile("recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", PdfWriter.fromMarkdown(report(), cover())) },
+            onSaveMarkdown = { actions.saveFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
+            onSavePdf = { actions.saveFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover())) },
             onShare = { actions.shareText("Recon case report", report()) },
-            onSaveEvidence = { scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
+            onSaveEvidence = { if (actions.redacted) actions.saveFile("recon-summary.md", report().toByteArray()) else scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
             onRescan = { onRescan(c.file.targets.map { ScanInput(it.value, it.type) }) },
             onTags = { dialog = "tags" },
             onExpand = {
@@ -123,7 +123,7 @@ fun CaseTimelineRoute(pad: PaddingValues, actions: ReconActions, onBack: () -> U
     val stamp = remember { java.time.LocalDate.now().toString() }
     CaseTimelineScreen(
         c, filter, { filter = it }, onBack,
-        onExport = { actions.shareText("Recon case changes", CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)) },
+        onExport = { actions.shareText("Recon case changes", if (actions.redacted) redactedCase(c.file.targets.size, c.events.size) else CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)) },
         now = System.currentTimeMillis(), contentPadding = pad,
     )
 }
@@ -150,3 +150,5 @@ fun CasesWorkspace(pad: PaddingValues, newCaseSignal: Int, selectedId: String?, 
         }
     }
 }
+
+private fun redactedCase(targets: Int, scans: Int) = "# Recon case summary\n\n- Targets · $targets\n- Recorded scans · $scans"

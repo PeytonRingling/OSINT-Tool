@@ -99,6 +99,7 @@ class ScanController @Inject constructor(
         val todo = vip.ringling.recon.domain.ScanDiffs.batchable(inputs)
         if (todo.isEmpty() || _batch.value.running) return
         _batch.value = BatchState(total = todo.size)
+        val save = !TemporarySession.active
         batchJob = scope.launch {
             val before = snapshots.snapshots.first()
             for (input in todo) {
@@ -109,9 +110,9 @@ class ScanController @Inject constructor(
                 val diff = if (ok && last.findings.isNotEmpty()) {
                     val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
                     val storable = last.findings.filter { it.module != ModuleId.REGISTRY && it.module != ModuleId.PEOPLE && it.paid == null }
-                    history.add(ScanRecord(id, input, now, storable))
+                    if (save && !TemporarySession.active) history.add(ScanRecord(id, input, now, storable))
                     val snap = vip.ringling.recon.domain.ScanSnapshot.of(id, input, last.findings, now)
-                    snapshots.add(snap)
+                    if (save && !TemporarySession.active) snapshots.add(snap)
                     vip.ringling.recon.domain.ScanDiffs.compare(prev, snap, last.findings)
                 } else vip.ringling.recon.domain.ScanDiff(input, prev?.risk, prev?.risk ?: 0, emptyList(), 0, failed = true)
                 _batch.update { it.copy(done = it.done + 1, results = it.results + diff) }
@@ -132,13 +133,14 @@ class ScanController @Inject constructor(
         vip.ringling.recon.domain.MapMemory.reset()
         _serial.update { it + 1 }
         _session.value = ScanSession(input)
+        val save = !TemporarySession.active
         job = scope.launch {
             var last = ScanSession(input)
             runner.session(input, enabled).collect { s -> last = s; _session.value = s }
             // Registry results are live-lookup only and must never be stored (Idaho Code §74-120): keep the
             // query in history, drop the findings.
             val storable = last.findings.filter { it.module != ModuleId.REGISTRY && it.module != ModuleId.PEOPLE && it.paid == null }
-            if (last.findings.isNotEmpty()) {
+            if (save && !TemporarySession.active && last.findings.isNotEmpty()) {
                 val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
                 history.add(ScanRecord(id, input, now, storable))
                 snapshots.add(vip.ringling.recon.domain.ScanSnapshot.of(id, input, last.findings, now))

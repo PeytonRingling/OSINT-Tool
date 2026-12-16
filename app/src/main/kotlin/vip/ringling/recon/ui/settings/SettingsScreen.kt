@@ -29,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -96,6 +97,10 @@ data class SettingsActions(
     val onWipe: () -> Unit = {},
     val onOpsec: (Boolean) -> Unit = {},
     val onSecureScreen: (Boolean) -> Unit = {},
+    val onLockDelay: (Int) -> Unit = {},
+    val onWidget: (Boolean) -> Unit = {},
+    val onTemporary: (Boolean) -> Unit = {},
+    val onRedaction: (Boolean) -> Unit = {},
     val onSites: () -> Unit = {},
     val onTestRoute: suspend () -> vip.ringling.recon.data.net.RouteResult = { vip.ringling.recon.data.net.RouteResult.Failed("not available") },
 )
@@ -198,7 +203,26 @@ private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
         Divider()
         SwitchRow("OPSEC mode", "Never contact a target's own server from your address: photos load only when tapped, links open only in Tor Browser (or are copied), and the link inspector needs Tor or a proxy.", state.settings.opsec, a.onOpsec)
         Divider()
+        val temporary by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
+        var ending by remember { mutableStateOf(false) }
+        SwitchRow("Temporary session", "New foreground scans are not saved. Cases stay in memory until you end the session or the process exits. Saved history, exports, settings and scheduled work are separate.", temporary != null) {
+            if (it) a.onTemporary(true) else ending = true
+        }
+        if (ending) AlertDialog(
+            onDismissRequest = { ending = false },
+            title = { Text("End temporary session?") },
+            text = { Text("Discard temporary cases and the current scan, then return to saved cases.") },
+            confirmButton = { TextButton(onClick = { ending = false; a.onTemporary(false) }) { Text("Discard and end") } },
+            dismissButton = { TextButton(onClick = { ending = false }) { Text("Cancel") } },
+        )
+        SwitchRow("Redact reports", "Share counts and severity only. Names, results, notes and links are omitted. Evidence archives require full reports. Backups remain complete.", state.settings.redactReports, a.onRedaction)
         SwitchRow("App lock", "Fingerprint, face or PIN. Hides Recon from recents.", state.settings.appLock, a.onAppLock)
+        if (state.settings.appLock) {
+            Text("Require unlock after leaving Recon")
+            val delays = listOf(0, 30, 60, 300)
+            SegmentedControl(listOf("Now", "30 s", "1 min", "5 min"), delays.indexOf(state.settings.lockSeconds).coerceAtLeast(0), { a.onLockDelay(delays[it]) })
+            SwitchRow("Show widget score while locked", "Allow the home screen to display the saved risk score.", state.settings.allowLockedWidget, a.onWidget)
+        }
         Divider()
         SwitchRow(
             "Block screenshots",
@@ -399,7 +423,8 @@ private fun DataSection(state: SettingsUiState, a: SettingsActions) {
                 Text("Scans, cases and watchlist, encrypted with a passphrase you choose. Never keys or settings.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             }
             SignalButton("Export", a.onExportBackup, mono = true)
-            SignalButton("Import", a.onImportBackup, mono = true)
+            val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
+            SignalButton("Import", a.onImportBackup, enabled = session == null, mono = true)
         }
         Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

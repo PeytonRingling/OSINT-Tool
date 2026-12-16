@@ -20,6 +20,7 @@ import vip.ringling.recon.ui.detail.DetailActions
 
 /** Copy / share / export plumbing shared by every screen that shows findings. */
 class ReconActions(
+    val redacted: Boolean = true,
     val detail: DetailActions,
     val exportScan: (ScanInput, List<Finding>) -> Unit,
     /** Save arbitrary bytes through the system file picker (case reports). */
@@ -38,8 +39,18 @@ internal class PendingExports : androidx.lifecycle.ViewModel() {
     fun takeFile(): ByteArray? = file.also { file = null }
 }
 
+/** Allow-list only aggregate values. Never try to scrub arbitrary free text with patterns. */
+internal fun redactedSummary(findings: List<Finding>): String =
+    "# Recon summary\n\n" + vip.ringling.recon.domain.Severity.entries.joinToString("\n") { severity ->
+        "- ${severity.label} · ${findings.count { it.severity == severity }}"
+    }
+
+private fun summaryJson(findings: List<Finding>) = vip.ringling.recon.domain.Severity.entries.joinToString(
+    separator = ",", prefix = "{", postfix = "}",
+) { severity -> "\"${severity.name}\":${findings.count { it.severity == severity }}" }
+
 @Composable
-fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}): ReconActions {
+fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}, redact: Boolean = true): ReconActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pending: PendingExports = androidx.lifecycle.viewmodel.compose.viewModel(
@@ -70,20 +81,23 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
 
     val pivot by androidx.compose.runtime.rememberUpdatedState(onPivot)
     val runPaid by androidx.compose.runtime.rememberUpdatedState(onRunPaid)
-    return remember(context) {
-        ReconActions(
+    return remember(context, redact) {
+        ReconActions(redacted = redact,
             detail = DetailActions(
                 onCopy = { f ->
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(sensitiveClip("Recon finding", Export.text(f)))
+                    cm.setPrimaryClip(sensitiveClip("Recon finding", if (redact) redactedSummary(listOf(f)) else Export.text(f)))
                     scope.launch { snackbar.showSnackbar("Copied") }
                 },
                 onShare = { f ->
-                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, Export.text(f)) }
+                    val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, if (redact) redactedSummary(listOf(f)) else Export.text(f)) }
                     context.startActivity(Intent.createChooser(send, "Share finding").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 },
-                onExport = { f -> export("recon-${f.module.name.lowercase()}-${f.id.takeLast(12)}.json", Export.finding(f)) },
-                onEvidence = { f -> val now = System.currentTimeMillis(); pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now))); bytesLauncher.launch(vip.ringling.recon.domain.Evidence.fileName(f, now)) },
+                onExport = { f -> if (redact) export("recon-summary.json", summaryJson(listOf(f))) else export("recon-${f.module.name.lowercase()}-${f.id.takeLast(12)}.json", Export.finding(f)) },
+                onEvidence = { f -> if (redact) {
+                    pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(listOf(f))))
+                    bytesLauncher.launch("recon-summary.pdf")
+                } else { val now = System.currentTimeMillis(); pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now))); bytesLauncher.launch(vip.ringling.recon.domain.Evidence.fileName(f, now)) } },
                 onPivot = { pivot(it) },
                 onRunPaid = { runPaid(it) },
                 onOpenMap = { g ->
@@ -94,7 +108,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                     LinkOpener.openOrCopy(context, url)?.let { msg -> scope.launch { snackbar.showSnackbar(msg) } }
                 },
             ),
-            exportScan = { input, findings -> export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
+            exportScan = { input, findings -> if (redact) export("recon-summary.json", summaryJson(findings)) else export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
             saveFile = { name, data -> pending.stageFile(data); bytesLauncher.launch(name) },
             shareText = { title, text ->
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, title) }

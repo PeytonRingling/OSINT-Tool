@@ -37,6 +37,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val rescanKey = booleanPreferencesKey("auto_rescan")
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val opsecKey = booleanPreferencesKey("opsec")
+    private val lockDelay = intPreferencesKey("lock_seconds")
+    private val widget = booleanPreferencesKey("allow_locked_widget")
+    private val redact = booleanPreferencesKey("redact_reports")
     private val secureScreenKey = booleanPreferencesKey("secure_screen")
 
     private val retries = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
@@ -57,6 +60,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             onboarded = p[onboardedKey] ?: false,
             opsec = p[opsecKey] ?: false,
             secureScreen = p[secureScreenKey] ?: true,
+            lockSeconds = p[lockDelay]?.takeIf { it in listOf(30, 60, 300) } ?: 0,
+            allowLockedWidget = p[widget] ?: false,
+            redactReports = p[redact] ?: true,
             loaded = true,
         )
     }.retryWhen { cause, _ ->
@@ -80,6 +86,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setRetentionDays(d: Int) = context.store.edit { it[retentionKey] = d }
     suspend fun setAutoRescan(on: Boolean) = context.store.edit { it[rescanKey] = on }
     suspend fun setOpsec(on: Boolean) = context.store.edit { it[opsecKey] = on }
+    suspend fun setLockSeconds(value: Int) = context.store.edit { it[lockDelay] = value }
+    suspend fun setWidget(value: Boolean) = context.store.edit { it[widget] = value }
+    suspend fun setRedaction(value: Boolean) = context.store.edit { it[redact] = value }
     suspend fun setSecureScreen(on: Boolean) = context.store.edit { it[secureScreenKey] = on }
     suspend fun setOnboarded(on: Boolean = true) = context.store.edit { it[onboardedKey] = on }
     /** Forget every setting (used by "Wipe everything"). */

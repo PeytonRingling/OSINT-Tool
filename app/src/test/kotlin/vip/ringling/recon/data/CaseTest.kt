@@ -75,6 +75,33 @@ class CaseTest {
         db.close()
     }
 
+    @Test fun temporaryCasesNeverReachThePersistentDatabase() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val cases = CaseFileRepository(db.caseFiles())
+        cases.create("Saved")
+        try {
+            TemporarySession.set(ctx, true)
+            val id = cases.create("Ephemeral")
+            cases.addNote(id, "private")
+            assertEquals("Ephemeral", cases.cases.first().single().name)
+            assertEquals("Saved", cases.savedCases.first().single().name)
+            assertTrue(db.caseFiles().noteRows().isEmpty())
+        } finally {
+            TemporarySession.set(ctx, false)
+        }
+        assertEquals("Saved", cases.cases.first().single().name)
+        db.close()
+    }
+
+    @Test fun graceAndRedactionDefaultToPrivacy() {
+        assertFalse(vip.ringling.recon.withinGrace(0, 0))
+        assertTrue(vip.ringling.recon.withinGrace(100, 99))
+        assertFalse(vip.ringling.recon.withinGrace(100, 100))
+        val report = vip.ringling.recon.ui.redactedSummary(listOf(f("private@example.org")))
+        assertFalse(report.contains("private"))
+        assertTrue(report.contains("1"))
+    }
+
     @Test fun boundedReadAndConflictPreviewProtectExistingRows() = runTest {
         assertEquals("abc", readBackup("abc".byteInputStream(), 3))
         kotlin.test.assertFailsWith<BackupLimit> { readBackup("abcd".byteInputStream(), 3) }

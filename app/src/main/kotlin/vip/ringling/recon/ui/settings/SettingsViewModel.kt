@@ -26,6 +26,7 @@ class SettingsViewModel @Inject constructor(
     private val snapshots: vip.ringling.recon.data.SnapshotRepository,
     private val backup: vip.ringling.recon.data.BackupManager,
     private val route: vip.ringling.recon.data.net.RouteTester,
+    private val controller: vip.ringling.recon.data.ScanController,
     private val guard: vip.ringling.recon.data.DataGuard,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
@@ -77,6 +78,17 @@ class SettingsViewModel @Inject constructor(
         } else repo.setAppLock(on)
     }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
+    fun setLockDelay(value: Int) = viewModelScope.launch { repo.setLockSeconds(value) }
+    fun setWidget(value: Boolean) = viewModelScope.launch { repo.setWidget(value) }
+    fun setRedaction(value: Boolean) = viewModelScope.launch { repo.setRedaction(value) }
+    fun setTemporary(value: Boolean) {
+        controller.cancelBatch()
+        controller.clear()
+        controller.consumePending()
+        controller.consumePrefill()
+        controller.consumeLink()
+        vip.ringling.recon.data.TemporarySession.set(appContext, value)
+    }
     fun setSecureScreen(on: Boolean) = viewModelScope.launch { repo.setSecureScreen(on) }
     fun setKey(id: ApiKeyId, v: String) = apiKeys.set(id, v)
     fun checkUpdate() = updates.check()
