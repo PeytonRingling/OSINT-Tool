@@ -25,6 +25,7 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
 
     /** Ticks or unticks one step of a finding's checklist; finishing the last step marks the finding handled, unticking one un-marks it. */
     suspend fun setStep(f: Finding, index: Int, done: Boolean, total: Int) {
+        if (TemporarySession.active) return
         val fk = keyOf(f)
         context.handledStore.edit { p ->
             val steps = (p[stepsKey] ?: emptySet()).let { if (done) it + "$fk:$index" else it - "$fk:$index" }
@@ -37,6 +38,7 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
     suspend fun clear() { context.handledStore.edit { it.clear() } }
 
     suspend fun set(f: Finding, on: Boolean) {
+        if (TemporarySession.active) return
         val id = keyOf(f)
         context.handledStore.edit { p -> p[key] = (p[key] ?: emptySet()).let { if (on) it + id else it - id } }
     }

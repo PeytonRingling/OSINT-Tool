@@ -133,6 +133,11 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         val result = prepareExport(now)
         val sealed = BackupCrypto.seal(result.contents, passphrase)
         if (sealed.toByteArray().size > MAX_BACKUP_BYTES) throw BackupLimit()
+        val reopened = BackupCrypto.open(sealed, passphrase)
+        check(reopened == result.contents) { "Backup verification failed" }
+        val verified = json.decodeFromString(BackupFile.serializer(), reopened)
+        check(verified.format == BackupFile.FORMAT)
+        validate(verified)
         return BackupExport(sealed, result.skipped)
     }
 

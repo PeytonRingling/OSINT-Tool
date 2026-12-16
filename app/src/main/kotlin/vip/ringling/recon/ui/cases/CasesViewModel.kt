@@ -17,6 +17,7 @@ import kotlinx.coroutines.launch
 import vip.ringling.recon.data.CaseFileRepository
 import vip.ringling.recon.data.HistoryRepository
 import vip.ringling.recon.data.SnapshotRepository
+import vip.ringling.recon.data.TemporarySession
 import vip.ringling.recon.data.watch.WatchItem
 import vip.ringling.recon.data.watch.WatchRepository
 import vip.ringling.recon.data.watch.WatchScheduler
@@ -79,6 +80,10 @@ class CasesViewModel @Inject constructor(
     fun create(name: String, first: CaseTarget? = null, onCreated: (String) -> Unit = {}) = viewModelScope.launch { onCreated(repo.create(name, first)) }
 
     fun addWatch(raw: String) = viewModelScope.launch {
+        if (TemporarySession.active) {
+            android.widget.Toast.makeText(context, "End the temporary session before changing watches.", android.widget.Toast.LENGTH_SHORT).show()
+            return@launch
+        }
         val type = InputDetector.detect(raw)?.takeIf { it == InputType.EMAIL || it == InputType.USERNAME || it == InputType.DOMAIN } ?: return@launch
         watch.add(InputDetector.normalize(raw, type), type = type)
         WatchScheduler.sync(context, true)
@@ -86,6 +91,10 @@ class CasesViewModel @Inject constructor(
     }
 
     fun removeWatch(email: String) = viewModelScope.launch {
+        if (TemporarySession.active) {
+            android.widget.Toast.makeText(context, "End the temporary session before changing watches.", android.widget.Toast.LENGTH_SHORT).show()
+            return@launch
+        }
         watch.remove(email)
         WatchScheduler.sync(context, watch.all().isNotEmpty())
     }

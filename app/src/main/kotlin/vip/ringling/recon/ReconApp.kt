@@ -40,7 +40,10 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
         }
         // Keep the risk widget's single number in step with the stored scans (also clears it when everything is wiped).
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
-            runCatching { snapshotRepo.get().snapshots.map { vip.ringling.recon.domain.WidgetRisk.overall(it) }.distinctUntilChanged().collect { RiskWidget.publish(this@ReconApp, it) } }
+            runCatching { kotlinx.coroutines.flow.combine(snapshotRepo.get().snapshots, settingsRepo.settings) { snapshots, settings ->
+                if (settings.appLock && !settings.allowLockedWidget) null
+                else vip.ringling.recon.domain.WidgetRisk.overall(snapshots)
+            }.distinctUntilChanged().collect { RiskWidget.publish(this@ReconApp, it) } }
         }
     }
 

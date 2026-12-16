@@ -52,7 +52,7 @@ interface AutoRescanEntryPoint {
 class AutoRescanWorker(private val ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ep = EntryPointAccessors.fromApplication(ctx, AutoRescanEntryPoint::class.java)
-        val targets = ScanDiffs.batchable(ep.cases().cases.first().flatMap { c -> c.targets.map { ScanInput(it.value, it.type) } })
+        val targets = ScanDiffs.batchable(ep.cases().savedCases.first().flatMap { c -> c.targets.map { ScanInput(it.value, it.type) } })
         if (targets.isEmpty()) return Result.success()
         val before = ep.snapshots().snapshots.first()
         val diffs = mutableListOf<ScanDiff>()

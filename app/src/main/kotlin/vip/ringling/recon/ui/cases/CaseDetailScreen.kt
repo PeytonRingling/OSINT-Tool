@@ -79,6 +79,7 @@ data class CaseDetailActions(
     val onRescan: () -> Unit = {},
     val onExpand: () -> Unit = {},
     val onTags: () -> Unit = {},
+    val redacted: Boolean = false,
 )
 
 /** Case detail: header, link graph, Targets / Pivots / Notes / Changes tabs. [showChangesInline] renders the timeline on the Changes tab (large screens). */
@@ -151,9 +152,11 @@ fun CaseHeader(c: CaseView, actions: CaseDetailActions, modifier: Modifier = Mod
         Box {
             SignalIconButton(Icons.Rounded.FileDownload, "Export case report", { exportMenu = true })
             DropdownMenu(exportMenu, { exportMenu = false }) {
-                DropdownMenuItem({ Text("Save Markdown") }, { exportMenu = false; actions.onSaveMarkdown() })
-                DropdownMenuItem({ Text("Save PDF") }, { exportMenu = false; actions.onSavePdf() })
-                DropdownMenuItem({ Text("Save evidence bundle (ZIP)") }, { exportMenu = false; actions.onSaveEvidence() })
+                DropdownMenuItem({ Text(if (actions.redacted) "Save redacted Markdown" else "Save Markdown") }, { exportMenu = false; actions.onSaveMarkdown() })
+                DropdownMenuItem({ Text(if (actions.redacted) "Save redacted PDF" else "Save PDF") }, { exportMenu = false; actions.onSavePdf() })
+                if (!actions.redacted) {
+                    DropdownMenuItem({ Text("Save evidence bundle (ZIP)") }, { exportMenu = false; actions.onSaveEvidence() })
+                }
                 DropdownMenuItem({ Text("Share") }, { exportMenu = false; actions.onShare() })
             }
         }

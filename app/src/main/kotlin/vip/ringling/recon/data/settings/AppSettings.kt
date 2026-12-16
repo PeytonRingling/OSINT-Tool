@@ -23,6 +23,9 @@ data class AppSettings(
     val secureScreen: Boolean = true,
     /** False until DataStore has delivered its first value, so first-run UI doesn't flash for existing users. */
     val loaded: Boolean = false,
+    val lockSeconds: Int = 0,
+    val allowLockedWidget: Boolean = false,
+    val redactReports: Boolean = true,
 ) {
     /** App lock always hides the screen too, so turning off [secureScreen] alone never exposes a locked app. */
     val secureWindow: Boolean get() = secureScreen || appLock
