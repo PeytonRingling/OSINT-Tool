@@ -1,7 +1,6 @@
 package vip.ringling.recon.ui
 
 import android.app.Activity
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.ContextWrapper
@@ -65,6 +64,6 @@ object LinkOpener {
     }
 
     fun copy(context: Context, text: String) {
-        runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Link", text)) }
+        runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(sensitiveClip("Link", text)) }
     }
 }

@@ -30,6 +30,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val rescanKey = booleanPreferencesKey("auto_rescan")
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val opsecKey = booleanPreferencesKey("opsec")
+    private val secureScreenKey = booleanPreferencesKey("secure_screen")
 
     val settings: Flow<AppSettings> = context.store.data.map { p ->
         AppSettings(
@@ -45,6 +46,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             autoRescan = p[rescanKey] ?: false,
             onboarded = p[onboardedKey] ?: false,
             opsec = p[opsecKey] ?: false,
+            secureScreen = p[secureScreenKey] ?: true,
             loaded = true,
         )
     }
@@ -60,6 +62,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setRetentionDays(d: Int) = context.store.edit { it[retentionKey] = d }
     suspend fun setAutoRescan(on: Boolean) = context.store.edit { it[rescanKey] = on }
     suspend fun setOpsec(on: Boolean) = context.store.edit { it[opsecKey] = on }
+    suspend fun setSecureScreen(on: Boolean) = context.store.edit { it[secureScreenKey] = on }
     suspend fun setOnboarded(on: Boolean = true) = context.store.edit { it[onboardedKey] = on }
     /** Forget every setting (used by "Wipe everything"). */
     suspend fun reset() { context.store.edit { it.clear() } }

@@ -19,6 +19,11 @@ data class AppSettings(
     val onboarded: Boolean = false,
     /** OPSEC mode (see [vip.ringling.recon.data.net.Opsec]): photos load only on tap, links open only in Tor Browser, no direct contact without a proxy. */
     val opsec: Boolean = false,
+    /** Block screenshots, screen recording and the recents preview (FLAG_SECURE). On unless the user turns it off. */
+    val secureScreen: Boolean = true,
     /** False until DataStore has delivered its first value, so first-run UI doesn't flash for existing users. */
     val loaded: Boolean = false,
-)
+) {
+    /** App lock always hides the screen too, so turning off [secureScreen] alone never exposes a locked app. */
+    val secureWindow: Boolean get() = secureScreen || appLock
+}

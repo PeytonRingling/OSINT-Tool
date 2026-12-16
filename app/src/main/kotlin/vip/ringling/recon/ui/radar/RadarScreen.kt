@@ -76,6 +76,7 @@ data class RadarActions(
     val onNewCase: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
+    val onStorageDetails: () -> Unit = {},
 )
 
 private val shortNames = mapOf(
@@ -87,7 +88,10 @@ private val shortNames = mapOf(
 fun typeLabel(t: InputType?): String = t?.label ?: "none"
 
 @Composable
-fun RadarScreen(state: RadarUiState, actions: RadarActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), wide: Boolean = false) {
+fun RadarScreen(
+    state: RadarUiState, actions: RadarActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), wide: Boolean = false,
+    storage: vip.ringling.recon.data.PrivacyCheck.StorageWarning? = null,
+) {
     val sig = ReconTheme.signal
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.08f), androidx.compose.ui.graphics.Color.Transparent), radius = 900f))) {
         if (wide) {
@@ -96,6 +100,7 @@ fun RadarScreen(state: RadarUiState, actions: RadarActions, modifier: Modifier =
                 horizontalArrangement = Arrangement.spacedBy(20.dp),
             ) {
                 Column(Modifier.weight(1.1f)) {
+                    storage?.let { StorageBanner(it, actions.onStorageDetails, Modifier.padding(bottom = 8.dp)) }
                     RadarHeader(state, actions, Modifier.padding(bottom = 8.dp))
                     RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().weight(1f))
                 }
@@ -110,6 +115,7 @@ fun RadarScreen(state: RadarUiState, actions: RadarActions, modifier: Modifier =
             // The search dock is pinned below the scrolling radar, so the keyboard (which shrinks this column) always leaves it in view.
             val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding(), bottom = if (imeOpen) 8.dp else contentPadding.calculateBottomPadding() + 16.dp)) {
+                storage?.let { StorageBanner(it, actions.onStorageDetails, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     RadarHeader(state, actions, Modifier.padding(horizontal = 20.dp))
                     RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().aspectRatio(390f / 420f))
