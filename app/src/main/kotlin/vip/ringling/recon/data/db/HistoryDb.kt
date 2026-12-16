@@ -31,6 +31,12 @@ data class ScanEntity(
 
 @Dao
 interface ScanDao {
+    @Query("SELECT id FROM scans")
+    suspend fun ids(): List<String>
+
+    @Query("SELECT * FROM scans ORDER BY timestamp DESC")
+    suspend fun scanRows(): List<ScanEntity>
+
     @Query("SELECT * FROM scans ORDER BY timestamp DESC")
     fun all(): Flow<List<ScanEntity>>
 
@@ -107,6 +113,9 @@ interface SnapshotDao {
     @Query("SELECT * FROM scan_snapshot ORDER BY ts DESC")
     fun all(): Flow<List<SnapshotEntity>>
 
+    @Query("SELECT id FROM scan_snapshot")
+    suspend fun ids(): List<String>
+
     @Query("SELECT * FROM scan_snapshot")
     suspend fun snapshot(): List<SnapshotEntity>
 
@@ -137,11 +146,23 @@ data class CaseNoteEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val
 
 @Dao
 interface CaseFileDao {
+    @Query("SELECT id FROM cases")
+    suspend fun ids(): List<String>
+
+    @Query("SELECT * FROM cases ORDER BY createdAt ASC")
+    suspend fun caseRows(): List<CaseFileEntity>
+
     @Query("SELECT * FROM cases ORDER BY createdAt ASC")
     fun cases(): Flow<List<CaseFileEntity>>
 
     @Query("SELECT * FROM case_targets ORDER BY addedAt ASC")
+    suspend fun targetRows(): List<CaseTargetEntity>
+
+    @Query("SELECT * FROM case_targets ORDER BY addedAt ASC")
     fun targets(): Flow<List<CaseTargetEntity>>
+
+    @Query("SELECT * FROM case_notes ORDER BY ts DESC")
+    suspend fun noteRows(): List<CaseNoteEntity>
 
     @Query("SELECT * FROM case_notes ORDER BY ts DESC")
     fun notes(): Flow<List<CaseNoteEntity>>

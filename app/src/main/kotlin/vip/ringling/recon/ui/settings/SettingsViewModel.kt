@@ -29,7 +29,7 @@ class SettingsViewModel @Inject constructor(
     private val guard: vip.ringling.recon.data.DataGuard,
     @dagger.hilt.android.qualifiers.ApplicationContext private val appContext: android.content.Context,
 ) : ViewModel() {
-    fun setRetention(days: Int) = viewModelScope.launch { repo.setRetentionDays(days); guard.purgeOlderThan(days) }
+    fun setRetention(days: Int) = viewModelScope.launch { repo.setRetentionDays(days) }
     fun setAutoRescan(on: Boolean) = viewModelScope.launch {
         repo.setAutoRescan(on)
         vip.ringling.recon.data.watch.AutoRescanScheduler.sync(appContext, on)
@@ -43,9 +43,13 @@ class SettingsViewModel @Inject constructor(
     }
     suspend fun testRoute() = route.test()
     suspend fun encryptedBackup(passphrase: CharArray): vip.ringling.recon.data.BackupExport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.prepareEncrypted(passphrase) } finally { passphrase.fill(' ') } }
-    suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try {
-        backup.import(text, passphrase) { vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true) }
-    } finally { passphrase?.fill(' ') } }
+    suspend fun preview(text: String, pass: CharArray?) = try {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { backup.preview(text, pass) }
+    } finally { pass?.fill(' ') }
+
+    suspend fun restore(plan: vip.ringling.recon.data.RestorePlan, merge: Boolean) =
+        backup.restore(plan, merge) { vip.ringling.recon.data.watch.WatchScheduler.sync(appContext, true) }
+
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
     private val clock = kotlinx.coroutines.flow.flow {
         while (true) {
@@ -78,5 +82,5 @@ class SettingsViewModel @Inject constructor(
     fun checkUpdate() = updates.check()
     fun installUpdate() = updates.downloadAndInstall()
     fun dismissUpdateError() = updates.dismissError()
-    fun clearHistory() = viewModelScope.launch { history.clear(); snapshots.clear() }
+    fun clearHistory() = viewModelScope.launch { guard.clearHistory() }
 }

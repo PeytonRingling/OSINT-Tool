@@ -9,7 +9,7 @@ import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.ModuleId
 import javax.inject.Inject
 import javax.inject.Singleton
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import vip.ringling.recon.data.db.CaseFileEntity
@@ -31,6 +31,31 @@ import vip.ringling.recon.data.db.SnapshotEntity
     val watches: List<BWatch>? = null,
 ) { companion object { const val FORMAT = "recon-backup" } }
 
+const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
+class BackupLimit : Exception("Backup exceeds the 16 MiB limit.")
+
+internal suspend fun readBackup(input: java.io.InputStream, limit: Int = MAX_BACKUP_BYTES): String {
+    val result = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    while (true) {
+        kotlinx.coroutines.currentCoroutineContext().ensureActive()
+        val n = input.read(chunk)
+        if (n < 0) break
+        if (n > limit - result.size()) throw BackupLimit()
+        result.write(chunk, 0, n)
+    }
+    return result.toString("UTF-8")
+}
+
+data class RestorePlan internal constructor(
+    internal val file: BackupFile, internal val watches: List<WatchEntity>,
+    val conflicts: Int,
+) {
+    val total get() = file.scans.size + file.snapshots.size + file.cases.size + watches.size
+    val description get() = "${file.scans.size} scans, ${file.snapshots.size} log entries, ${file.cases.size} cases, ${watches.size} watches. " +
+        "${total - conflicts} new, $conflicts matching IDs. Merge updates matching scans and case details, combines notes and targets, and keeps newer watch checks."
+}
+
 data class ImportSummary(val scans: Int, val cases: Int, val watch: Int, val schedulingFailed: Boolean = false)
 class BackupExport(val contents: String, val skipped: Int)
 
@@ -48,6 +73,11 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
     private val watch = db.watches()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
+    private class ExportRows(
+        val scans: List<ScanEntity>, val snapshots: List<SnapshotEntity>, val cases: List<CaseFileEntity>,
+        val targets: List<CaseTargetEntity>, val notes: List<CaseNoteEntity>, val watches: List<WatchEntity>,
+    )
+
     internal suspend fun prepareExport(now: Long = System.currentTimeMillis()): BackupExport {
         var skipped = 0
         fun <T> valid(row: T, check: (T) -> Unit): T? = try {
@@ -57,17 +87,21 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
             skipped++
             null
         }
-        val targets = caseDao.targets().first().groupBy { it.caseId }
-        val notes = caseDao.notes().first().groupBy { it.caseId }
+        // Copy all six tables at one point in time. Validate and encrypt after releasing Room.
+        val rows = db.withTransaction {
+            ExportRows(scans.scanRows(), snapshots.snapshot(), caseDao.caseRows(), caseDao.targetRows(), caseDao.noteRows(), watch.snapshot())
+        }
+        val targets = rows.targets.groupBy { it.caseId }
+        val notes = rows.notes.groupBy { it.caseId }
         val b = BackupFile(
             format = BackupFile.FORMAT, version = 2, createdAt = now,
-            scans = scans.all().first().mapNotNull {
+            scans = rows.scans.mapNotNull {
                 valid(BScan(it.id, it.query, it.type, it.timestamp, it.findingsJson, it.scoreVersion), ::checkScan)
             },
-            snapshots = snapshots.snapshot().mapNotNull {
+            snapshots = rows.snapshots.mapNotNull {
                 valid(BSnap(it.id, it.targetType, it.targetValue, it.ts, it.risk, it.exposedCount, it.infoCount, it.findingIds), ::checkSnapshot)
             },
-            cases = caseDao.cases().first().mapNotNull { c ->
+            cases = rows.cases.mapNotNull { c ->
                 val entries = targets[c.id].orEmpty().mapNotNull {
                     valid(BTarget(it.type, it.value, it.addedAt), ::checkTarget)
                 }
@@ -75,7 +109,7 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
                 valid(BCase(c.id, c.name, c.createdAt, entries, comments, CaseFileRepository.normalizeTags(c.tags.split(','))), ::checkCase)
             },
             watch = emptyList(),
-            watches = watch.snapshot().mapNotNull {
+            watches = rows.watches.mapNotNull {
                 valid(BWatch(it.id, it.raw, it.type, it.knownJson, it.lastChecked, it.lastChange), ::checkWatch)
             },
         )
@@ -86,7 +120,9 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
 
     suspend fun prepareEncrypted(passphrase: CharArray, now: Long = System.currentTimeMillis()): BackupExport {
         val result = prepareExport(now)
-        return BackupExport(BackupCrypto.seal(result.contents, passphrase), result.skipped)
+        val sealed = BackupCrypto.seal(result.contents, passphrase)
+        if (sealed.toByteArray().size > MAX_BACKUP_BYTES) throw BackupLimit()
+        return BackupExport(sealed, result.skipped)
     }
 
     suspend fun exportEncrypted(passphrase: CharArray, now: Long = System.currentTimeMillis()): String =
@@ -99,12 +135,32 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         text: String,
         passphrase: CharArray? = null,
         scheduleWatches: () -> Unit = {},
-    ): Result<ImportSummary> = runCatching {
+    ): Result<ImportSummary> = preview(text, passphrase).fold(
+        onSuccess = { restore(it, true, scheduleWatches) }, onFailure = { Result.failure(it) },
+    )
+
+    private suspend fun existing() = listOf(scans.ids().toSet(), snapshots.ids().toSet(), caseDao.ids().toSet(), watch.snapshot().map { it.id }.toSet())
+
+    suspend fun preview(text: String, passphrase: CharArray?): Result<RestorePlan> = runCatching {
+        if (text.length > MAX_BACKUP_BYTES || text.toByteArray().size > MAX_BACKUP_BYTES) throw BackupLimit()
         val plain = if (BackupCrypto.isSealed(text)) BackupCrypto.open(text, passphrase ?: throw PassphraseNeeded()) else text
         val b = json.decodeFromString(BackupFile.serializer(), plain)
         require(b.format == BackupFile.FORMAT) { "Not a Recon backup" }
         val watches = validate(b)
+        val ids = db.withTransaction { existing() }
+        RestorePlan(b, watches, b.scans.count { it.id in ids[0] } + b.snapshots.count { it.id in ids[1] } +
+            b.cases.count { it.id in ids[2] } + watches.count { it.id in ids[3] })
+    }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+
+    suspend fun restore(plan: RestorePlan, merge: Boolean, scheduleWatches: () -> Unit = {}): Result<ImportSummary> = runCatching {
         val summary = db.withTransaction {
+            val ids = existing()
+            val b = if (merge) plan.file else plan.file.copy(
+                scans = plan.file.scans.filterNot { it.id in ids[0] },
+                snapshots = plan.file.snapshots.filterNot { it.id in ids[1] },
+                cases = plan.file.cases.filterNot { it.id in ids[2] },
+            )
+            val watches = plan.watches.filter { merge || it.id !in ids[3] }
             b.scans.forEach { scans.insert(ScanEntity(it.id, it.query, it.type, it.ts, it.findingsJson, it.scoreVersion)) }
             snapshots.insertAll(b.snapshots.map { SnapshotEntity(it.id, it.type, it.value, it.ts, it.risk, it.exposed, it.info, it.findingIds) })
             b.cases.forEach { c ->

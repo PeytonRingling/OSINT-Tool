@@ -39,6 +39,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val opsecKey = booleanPreferencesKey("opsec")
     private val secureScreenKey = booleanPreferencesKey("secure_screen")
 
+    private val retries = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
+    fun retryLoad() { retries.trySend(Unit) }
+
     val settings: Flow<AppSettings> = context.store.data.map { p ->
         AppSettings(
             themeMode = p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
@@ -57,8 +60,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             loaded = true,
         )
     }.retryWhen { cause, _ ->
-        if (cause !is java.io.IOException) return@retryWhen false
-        kotlinx.coroutines.delay(1000)
+        if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) return@retryWhen false
+        kotlinx.coroutines.withTimeoutOrNull(10_000L) { retries.receive() }
         true
     }.onEach { s ->
         // Publish only after applying the saved privacy policy. Until then the network remains blocked.

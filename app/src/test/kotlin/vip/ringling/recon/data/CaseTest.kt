@@ -75,6 +75,24 @@ class CaseTest {
         db.close()
     }
 
+    @Test fun boundedReadAndConflictPreviewProtectExistingRows() = runTest {
+        assertEquals("abc", readBackup("abc".byteInputStream(), 3))
+        kotlin.test.assertFailsWith<BackupLimit> { readBackup("abcd".byteInputStream(), 3) }
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val manager = BackupManager(db)
+        val row = vip.ringling.recon.data.db.ScanEntity("one", "original", "USERNAME", 1, "[]", 1)
+        db.scans().insert(row)
+        val text = manager.export()
+        db.scans().insert(row.copy(query = "local"))
+        val preview = manager.preview(text, null).getOrThrow()
+        assertEquals(1, preview.conflicts)
+        assertEquals(0, manager.restore(preview, false).getOrThrow().scans)
+        assertEquals("local", db.scans().find("one")?.query)
+        manager.restore(preview, true).getOrThrow()
+        assertEquals(row, db.scans().find("one"))
+        db.close()
+    }
+
     @Test fun damagedRowsAreReportedAndTheRestCanBeRestored() = runTest {
         val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
         val manager = BackupManager(db)
