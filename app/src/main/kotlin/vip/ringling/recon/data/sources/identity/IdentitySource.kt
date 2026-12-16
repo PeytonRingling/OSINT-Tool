@@ -64,6 +64,7 @@ class IdentitySource @Inject constructor(
     private val endpoints: Endpoints,
     private val sites: SiteListProvider,
     private val health: SiteHealth = NoSiteHealth,
+    private val choices: SiteChoices = InMemorySiteChoices(),
 ) : OsintSource {
     override val id = ModuleId.IDENTITY
     override val supportedInputTypes = setOf(InputType.USERNAME, InputType.EMAIL)
@@ -77,7 +78,9 @@ class IdentitySource @Inject constructor(
     }
 
     private fun usernameSweep(username: String): Flow<Finding> = channelFlow {
-        val all = sites.load().filter { it.disabled == null }
+        val shipped = sites.load().filter { it.disabled == null }
+        val off = choices.off.value
+        val all = shipped.filter { it.name !in off }
         // A malformed pattern in the site list skips that one site instead of failing the whole sweep.
         val formatOk = all.filter { it.usernameRegex == null || runCatching { Regex(it.usernameRegex).matches(username) }.getOrDefault(false) }
         val unreliable = formatOk.filter { health.shouldSkip(it.name) }
@@ -133,7 +136,7 @@ class IdentitySource @Inject constructor(
         } }
         // Remember reliability only when the sweep reached at least one site (otherwise the network or proxy is down, not the sites).
         if (found + absent > 0) outcomes.forEach { (name, ok) -> health.record(name, ok) }
-        send(summary(found, absent, inconclusive, applicable.size, all.size - formatOk.size, unreliable.size))
+        send(summary(found, absent, inconclusive, applicable.size, all.size - formatOk.size, unreliable.size, turnedOff = shipped.size - all.size))
         aggregate(username, profiles, avatars)?.let { send(it) }
         send(manualChecks(username))
     }
@@ -191,12 +194,13 @@ class IdentitySource @Inject constructor(
         )
     }
 
-    internal fun summary(found: Int, absent: Int, inconclusive: List<String>, checked: Int, skipped: Int, unreliable: Int = 0): Finding {
+    internal fun summary(found: Int, absent: Int, inconclusive: List<String>, checked: Int, skipped: Int, unreliable: Int = 0, turnedOff: Int = 0): Finding {
         val parts = buildList {
             add("Checked $checked site${if (checked == 1) "" else "s"}: $found found, $absent not found")
             if (inconclusive.isNotEmpty()) add("${inconclusive.size} inconclusive (blocked, rate-limited or unreachable)")
             if (skipped > 0) add("$skipped skipped (username format invalid there)")
             if (unreliable > 0) add("$unreliable skipped (kept coming back blocked or unreachable; retried weekly)")
+            if (turnedOff > 0) add("$turnedOff turned off in System → Username sites")
         }
         return Finding(
             id = "IDENTITY-summary", module = ModuleId.IDENTITY,

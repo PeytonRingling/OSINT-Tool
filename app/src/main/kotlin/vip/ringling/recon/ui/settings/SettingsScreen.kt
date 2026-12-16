@@ -96,6 +96,7 @@ data class SettingsActions(
     val onWipe: () -> Unit = {},
     val onOpsec: (Boolean) -> Unit = {},
     val onSecureScreen: (Boolean) -> Unit = {},
+    val onSites: () -> Unit = {},
     val onTestRoute: suspend () -> vip.ringling.recon.data.net.RouteResult = { vip.ringling.recon.data.net.RouteResult.Failed("not available") },
 )
 
@@ -120,10 +121,10 @@ fun SettingsScreen(
             if (wide) {
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     Column(Modifier.weight(1f)) { PrivacySection(state, actions); DisplaySection(state, actions) }
-                    Column(Modifier.weight(1f)) { KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state) }
+                    Column(Modifier.weight(1f)) { SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state) }
                 }
             } else {
-                PrivacySection(state, actions); DisplaySection(state, actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state)
+                PrivacySection(state, actions); DisplaySection(state, actions); SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state)
             }
         }
     }
@@ -262,6 +263,20 @@ private fun DisplaySection(state: SettingsUiState, a: SettingsActions) {
         SwitchRow("Dynamic color", "Material You. Dark stays true black.", state.settings.dynamicColor, a.onDynamic)
         Divider()
         SwitchRow("Haptics", "Vibrate when a scan completes.", state.settings.haptics, a.onHaptics)
+    }
+}
+
+@Composable
+private fun SourcesSection(a: SettingsActions) {
+    val sig = ReconTheme.signal
+    SysSection("Sources") {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Username sites", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                Text("Choose which sites a username sweep checks, and see which are working, drifted or blocked.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            SignalButton("Manage", a.onSites, mono = true)
+        }
     }
 }
 
