@@ -108,10 +108,18 @@ fun ReconApp() {
     val snackbar = remember { SnackbarHostState() }
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     // A link shared into Recon opens the Lab's link inspector.
+    val due = preferences.backupDue(System.currentTimeMillis())
+    var reminded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(due) {
+        if (due && !reminded) {
+            reminded = true
+            if (snackbar.showSnackbar("Encrypted backup due", actionLabel = "Open System") == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
+        }
+    }
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
     val preferences by main.settings.collectAsStateWithLifecycle()
-    val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
+    val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onBackupSaved = main::backupSaved, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
     LaunchedEffect((updateState as? UpdateState.Available)?.info?.build) {
@@ -317,7 +325,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = vm::setTemporary, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onReminders = vm::setReminders, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = vm::setTemporary, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }

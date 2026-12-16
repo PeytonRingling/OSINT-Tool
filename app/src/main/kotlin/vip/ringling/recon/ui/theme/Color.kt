@@ -21,7 +21,7 @@ class SignalColors(
 
 val SignalDark = SignalColors(
     ground = Color(0xFF050706), panel = Color(0xFF0B0F0C), hairline = Color(0xFFD2FF3F).copy(alpha = 0.14f),
-    text = Color(0xFFEEF2E8), muted = Color(0xFF8E978B),
+    text = Color(0xFFEEF2E8), muted = Color(0xFFB2BCAF),
     signal = Color(0xFFD2FF3F), onSignal = Color(0xFF0A1000),
     alert = Color(0xFFFF5B3A), alertText = Color(0xFFFF8466),
     info = Color(0xFF5CC8FF), infoText = Color(0xFF7FD3FF),
@@ -31,7 +31,7 @@ val SignalDark = SignalColors(
 
 val SignalLight = SignalColors(
     ground = Color(0xFFF3F5EC), panel = Color(0xFFFFFFFF), hairline = Color(0xFF3E5200).copy(alpha = 0.18f),
-    text = Color(0xFF111610), muted = Color(0xFF566053),
+    text = Color(0xFF111610), muted = Color(0xFF42503F),
     signal = Color(0xFF3E5200), onSignal = Color(0xFFFFFFFF),
     alert = Color(0xFFC2331A), alertText = Color(0xFFB02A12),
     info = Color(0xFF0A6AA8), infoText = Color(0xFF075A8F),

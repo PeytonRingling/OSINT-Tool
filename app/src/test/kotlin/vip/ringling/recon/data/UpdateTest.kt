@@ -83,6 +83,8 @@ class UpdateTest {
         srv.use {
             val repo = UpdateRepository(Http(), srv.endpoints())
             val base = repo.parseRelease(release())
+            assertNull(base.changes)
+            assertEquals("• Storage details", repo.parseRelease(release(build = "build: 7\\nchange: Storage details")).changes)
             val info = base.copy(assetApiUrl = srv.url("/gh/asset").toString())
             val out = tmp()
             assertTrue("Checksum mismatch" in assertFailsWith<UpdateException> { repo.download(info, null, out) {} }.message!!)

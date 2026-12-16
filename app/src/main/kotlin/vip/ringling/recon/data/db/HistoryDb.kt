@@ -29,6 +29,26 @@ data class ScanEntity(
     @androidx.room.ColumnInfo(defaultValue = "0") val scoreVersion: Int = 0,
 )
 
+data class StorageStats(
+    val scans: Int = 0, val logs: Int = 0, val cases: Int = 0, val notes: Int = 0, val watches: Int = 0,
+    val historyBytes: Long = 0, val fileBytes: Long = 0,
+)
+
+@Dao
+interface StorageDao {
+    @Query("""
+        SELECT (SELECT COUNT(*) FROM scans) AS scans,
+               (SELECT COUNT(*) FROM scan_snapshot) AS logs,
+               (SELECT COUNT(*) FROM cases) AS cases,
+               (SELECT COUNT(*) FROM case_notes) AS notes,
+               (SELECT COUNT(*) FROM watch) AS watches,
+               COALESCE((SELECT SUM(length(CAST(findingsJson AS BLOB)) + length(CAST(query AS BLOB))) FROM scans), 0)
+               + COALESCE((SELECT SUM(length(CAST(findingIds AS BLOB)) + length(CAST(targetValue AS BLOB))) FROM scan_snapshot), 0) AS historyBytes,
+               0 AS fileBytes
+    """)
+    fun stats(): Flow<StorageStats>
+}
+
 @Dao
 interface ScanDao {
     @Query("SELECT id FROM scans")
@@ -218,6 +238,7 @@ interface WatchDao {
 
 @Database(entities = [ScanEntity::class, CaseEntity::class, WatchEntity::class, SnapshotEntity::class, CaseFileEntity::class, CaseTargetEntity::class, CaseNoteEntity::class], version = 5, exportSchema = false)
 abstract class HistoryDb : RoomDatabase() {
+    abstract fun storage(): StorageDao
     abstract fun scans(): ScanDao
     abstract fun cases(): CaseDao
     abstract fun watches(): WatchDao

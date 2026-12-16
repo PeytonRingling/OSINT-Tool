@@ -32,11 +32,13 @@ class ReconActions(
 internal class PendingExports : androidx.lifecycle.ViewModel() {
     private var json: ByteArray? = null
     private var file: ByteArray? = null
+    var isBackup = false
+        private set
 
     fun stageJson(value: String) { json = value.toByteArray() }
-    fun stageFile(data: ByteArray) { file = data }
+    fun stageFile(data: ByteArray, backup: Boolean = false) { file = data; isBackup = backup }
     fun takeJson(): ByteArray? = json.also { json = null }
-    fun takeFile(): ByteArray? = file.also { file = null }
+    fun takeFile(): ByteArray? = file.also { file = null; isBackup = false }
 }
 
 /** Allow-list only aggregate values. Never try to scrub arbitrary free text with patterns. */
@@ -50,13 +52,13 @@ private fun summaryJson(findings: List<Finding>) = vip.ringling.recon.domain.Sev
 ) { severity -> "\"${severity.name}\":${findings.count { it.severity == severity }}" }
 
 @Composable
-fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}, redact: Boolean = true): ReconActions {
+fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}, redact: Boolean = true, onBackupSaved: () -> Unit = {}): ReconActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pending: PendingExports = androidx.lifecycle.viewmodel.compose.viewModel(
         viewModelStoreOwner = androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity,
     )
-    fun finish(uri: android.net.Uri?, data: ByteArray?, success: String) {
+    fun finish(uri: android.net.Uri?, data: ByteArray?, success: String, backup: Boolean = false) {
         if (uri == null) return
         scope.launch {
             val saved = data != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -68,6 +70,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                     false
                 }
             }
+            if (saved && backup) onBackupSaved()
             snackbar.showSnackbar(if (saved) success else "Export failed. Please try again.")
         }
     }
@@ -76,7 +79,8 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
     }
     fun export(name: String, json: String) { pending.stageJson(json); launcher.launch(name) }
     val bytesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
-        finish(uri, pending.takeFile(), "Saved")
+        val backup = pending.isBackup
+        finish(uri, pending.takeFile(), "Saved", backup)
     }
 
     val pivot by androidx.compose.runtime.rememberUpdatedState(onPivot)
@@ -109,7 +113,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                 },
             ),
             exportScan = { input, findings -> if (redact) export("recon-summary.json", summaryJson(findings)) else export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
-            saveFile = { name, data -> pending.stageFile(data); bytesLauncher.launch(name) },
+            saveFile = { name, data -> pending.stageFile(data, name.endsWith(".recon")); bytesLauncher.launch(name) },
             shareText = { title, text ->
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, title) }
                 context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

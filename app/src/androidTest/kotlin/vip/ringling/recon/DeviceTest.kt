@@ -1,0 +1,95 @@
+package vip.ringling.recon
+
+import android.app.Activity
+import android.app.Instrumentation
+import android.content.Intent
+import android.content.IntentFilter
+import android.provider.MediaStore
+import androidx.activity.ComponentActivity
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.Lifecycle
+import androidx.room.Room
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import vip.ringling.recon.data.BackupManager
+import vip.ringling.recon.data.db.HistoryDb
+import vip.ringling.recon.data.db.ScanEntity
+import vip.ringling.recon.ui.LockGate
+import vip.ringling.recon.ui.LockScreen
+import vip.ringling.recon.ui.rememberReconActions
+import vip.ringling.recon.ui.theme.ReconTheme
+
+@RunWith(AndroidJUnit4::class)
+class DeviceTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun lockedContentStaysHiddenAcrossBackgrounding() {
+        val locked = mutableStateOf(true)
+        compose.setContent {
+            ReconTheme {
+                LockGate(locked.value, { LockScreen { locked.value = false } }) { Text("Private record") }
+            }
+        }
+        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        compose.onNodeWithText("Private record").assertDoesNotExist()
+        compose.onNodeWithText("Unlock").performClick()
+        compose.onNodeWithText("Private record").assertExists()
+    }
+
+    @Test fun encryptedRestoreThroughDocumentResult() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val db = Room.inMemoryDatabaseBuilder(context, HistoryDb::class.java).build()
+        val manager = BackupManager(db)
+        val resolver = context.contentResolver
+        val values = android.content.ContentValues().apply {
+            put(MediaStore.MediaColumns.DISPLAY_NAME, "recon-test-${System.nanoTime()}.recon")
+            put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+        }
+        val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values))
+        val monitor = instrumentation.addMonitor(
+            IntentFilter(Intent.ACTION_CREATE_DOCUMENT).apply {
+                addCategory(Intent.CATEGORY_OPENABLE)
+                addDataType("*/*")
+            }, Instrumentation.ActivityResult(Activity.RESULT_OK, Intent().setData(uri)), true,
+        )
+        try {
+            val payload = runBlocking {
+                db.scans().insert(ScanEntity("sample", "example.org", "DOMAIN", 1, "[]", 1))
+                manager.exportEncrypted("device fixture".toCharArray()).toByteArray()
+            }
+            val saved = java.util.concurrent.atomic.AtomicBoolean()
+            compose.setContent {
+                val snackbar = remember { SnackbarHostState() }
+                val actions = rememberReconActions(snackbar, onBackupSaved = { saved.set(true) })
+                androidx.compose.material3.Button(onClick = { actions.saveFile("fixture.recon", payload) }) { Text("Save test") }
+            }
+            compose.onNodeWithText("Save test").performClick()
+            compose.waitUntil(15_000L) { saved.get() }
+            assertTrue(monitor.hits > 0)
+            val restored = requireNotNull(resolver.openInputStream(uri)).bufferedReader().use { it.readText() }
+            runBlocking {
+                db.scans().clear()
+                manager.import(restored, "device fixture".toCharArray()).getOrThrow()
+                assertEquals("example.org", db.scans().find("sample")?.query)
+            }
+        } finally {
+            instrumentation.removeMonitor(monitor)
+            resolver.delete(uri, null, null)
+            db.close()
+        }
+    }
+}

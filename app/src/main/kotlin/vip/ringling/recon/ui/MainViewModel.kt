@@ -36,6 +36,7 @@ class MainViewModel @Inject constructor(
     /** True on a fresh install (settings loaded, never dismissed, no key saved yet). */
     val firstRun: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(settingsRepo.settings, apiKeys.keys) { s, k -> s.loaded && !s.onboarded && k.isEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+    fun backupSaved() { viewModelScope.launch { settingsRepo.recordBackup() } }
     fun dismissWelcome() { viewModelScope.launch { settingsRepo.setOnboarded() } }
     /** Bumped when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
     private val _newCase = kotlinx.coroutines.flow.MutableStateFlow(0)
