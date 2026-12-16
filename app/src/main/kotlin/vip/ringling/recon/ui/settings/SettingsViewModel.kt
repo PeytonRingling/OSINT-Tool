@@ -39,10 +39,12 @@ class SettingsViewModel @Inject constructor(
     suspend fun encryptedBackup(passphrase: CharArray): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.exportEncrypted(passphrase) } finally { passphrase.fill(' ') } }
     suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.import(text, passphrase) } finally { passphrase?.fill(' ') } }
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
-    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, history.records, updates.state, meter.usage) { s, k, h, u, q ->
+    private val usage = combine(history.records, updates.state, meter.usage, vip.ringling.recon.data.db.DbEncryption.statusFlow) { h, u, q, db -> Live(h.size, u, q, db) }
+    private data class Live(val history: Int, val update: vip.ringling.recon.data.update.UpdateState, val quota: Map<vip.ringling.recon.data.net.Metered, vip.ringling.recon.data.net.Usage>, val db: vip.ringling.recon.data.db.DbStatus?)
+    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, usage) { s, k, x ->
         val now = System.currentTimeMillis()
-        val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, q[m], now) + " · " + m.note }
-        SettingsUiState(s, k, h.size, BuildConfig.VERSION_NAME, updates.installedBuild, u, vip.ringling.recon.data.db.DbEncryption.status, quota)
+        val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, x.quota[m], now) + " · " + m.note }
+        SettingsUiState(s, k, x.history, BuildConfig.VERSION_NAME, updates.installedBuild, x.update, x.db, quota)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setTheme(m: ThemeMode) = viewModelScope.launch { repo.setTheme(m) }
@@ -53,6 +55,7 @@ class SettingsViewModel @Inject constructor(
     fun setProxyPort(p: Int) = viewModelScope.launch { repo.setProxyPort(p) }
     fun setAppLock(on: Boolean) = viewModelScope.launch { repo.setAppLock(on) }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
+    fun setSecureScreen(on: Boolean) = viewModelScope.launch { repo.setSecureScreen(on) }
     fun setKey(id: ApiKeyId, v: String) = apiKeys.set(id, v)
     fun checkUpdate() = updates.check()
     fun installUpdate() = updates.downloadAndInstall()

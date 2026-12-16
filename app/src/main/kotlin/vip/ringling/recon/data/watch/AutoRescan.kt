@@ -34,7 +34,7 @@ object AutoRescanLogic {
 
     fun summary(alerts: List<ScanDiff>): String? {
         if (alerts.isEmpty()) return null
-        val names = alerts.take(3).joinToString(", ") { it.input.raw.let { r -> if (r.length > 18) r.take(17) + "…" else r } }
+        val names = alerts.take(3).joinToString(", ") { Notifier.mask(it.input.raw, it.input.type).let { r -> if (r.length > 18) r.take(17) + "…" else r } }
         return "${alerts.size} target${if (alerts.size == 1) "" else "s"} changed: $names" + if (alerts.size > 3) " +${alerts.size - 3}" else ""
     }
 }

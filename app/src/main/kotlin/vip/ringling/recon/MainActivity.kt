@@ -36,9 +36,12 @@ class MainActivity : ComponentActivity() {
         installSplashScreen()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Screenshots and the recents preview are blocked from the first frame; the saved setting can lift it once it has loaded
+        // (the settings' default is on, so nothing shows before then). App lock always keeps it on.
+        window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         // Lock engages on cold start; it re-engages whenever the app is backgrounded (onStop).
         lifecycleScope.launch {
-            vm.settings.map { it.appLock }.distinctUntilChanged().collect { on ->
+            vm.settings.map { it.secureWindow }.distinctUntilChanged().collect { on ->
                 if (on) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
             }

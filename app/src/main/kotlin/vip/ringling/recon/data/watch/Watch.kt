@@ -203,13 +203,23 @@ object WatchScheduler {
 
 object Notifier {
     private const val CHANNEL = "watch"
+
+    /**
+     * How a notification names a target. Notifications can show on the lock screen, so an email keeps only its first two characters and its
+     * domain, and a phone number only its last four digits. Usernames, domains and names are what the user chose to watch and stay as typed.
+     */
+    fun mask(value: String, type: InputType): String = when {
+        type == InputType.EMAIL && '@' in value -> "${value.substringBefore('@').take(2)}…@${value.substringAfter('@')}"
+        type == InputType.PHONE -> value.filter { it.isDigit() }.takeLast(4).let { if (it.length == 4) "•••$it" else "a phone number" }
+        else -> value
+    }
+
     fun watch(ctx: Context, value: String, type: InputType, what: String) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Watchlist alerts", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        // Notifications show on the lock screen: an email is masked; usernames and domains are what the user chose to watch.
-        val who = if (type == InputType.EMAIL) "${value.substringBefore('@').take(2)}…@${value.substringAfter('@')}" else value
+        val who = mask(value, type)
         val n = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Watched target changed: $who")
             .setContentText(what).setStyle(NotificationCompat.BigTextStyle().bigText(what))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
@@ -222,6 +232,8 @@ object Notifier {
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Watchlist alerts", NotificationManager.IMPORTANCE_DEFAULT))
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        nm.notify(0x5ca7, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Case targets changed").setContentText(summary).setContentIntent(open).setAutoCancel(true).build())
+        // Same lock-screen rules as a single watched target: the summary is already masked (AutoRescanLogic.summary), and its text stays private.
+        nm.notify(0x5ca7, NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Case targets changed").setContentText(summary)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
     }
 }
