@@ -102,6 +102,26 @@ class CaseTest {
         assertTrue(report.contains("1"))
     }
 
+    @Test fun storageAndReminderReflectSavedData() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        try {
+            assertEquals(0L, db.storage().stats().first().historyBytes)
+            db.scans().insert(vip.ringling.recon.data.db.ScanEntity("one", "alice", "USERNAME", 1, "[]", 1))
+            val stats = db.storage().stats().first()
+            assertEquals(1, stats.scans)
+            assertEquals(7L, stats.historyBytes)
+            val defaults = vip.ringling.recon.data.settings.AppSettings()
+            assertFalse(defaults.backupDue(100L))
+            val reminders = defaults.copy(backupReminders = true)
+            assertTrue(reminders.backupDue(100L))
+            val saved = reminders.copy(lastBackup = 100L)
+            assertFalse(saved.backupDue(99L + 30L * 86_400_000L))
+            assertTrue(saved.backupDue(100L + 30L * 86_400_000L))
+        } finally {
+            db.close()
+        }
+    }
+
     @Test fun boundedReadAndConflictPreviewProtectExistingRows() = runTest {
         assertEquals("abc", readBackup("abc".byteInputStream(), 3))
         kotlin.test.assertFailsWith<BackupLimit> { readBackup("abcd".byteInputStream(), 3) }

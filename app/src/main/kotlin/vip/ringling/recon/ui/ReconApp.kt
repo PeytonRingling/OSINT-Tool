@@ -107,7 +107,7 @@ fun ReconApp() {
     val nav = rememberNavController()
     val snackbar = remember { SnackbarHostState() }
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
-    // A link shared into Recon opens the Lab's link inspector.
+    val preferences by main.settings.collectAsStateWithLifecycle()
     val due = preferences.backupDue(System.currentTimeMillis())
     var reminded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(due) {
@@ -116,9 +116,9 @@ fun ReconApp() {
             if (snackbar.showSnackbar("Encrypted backup due", actionLabel = "Open System") == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
         }
     }
+    // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
-    val preferences by main.settings.collectAsStateWithLifecycle()
     val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onBackupSaved = main::backupSaved, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
