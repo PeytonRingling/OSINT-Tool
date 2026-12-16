@@ -114,6 +114,25 @@ class IdentityTest {
         }
     }
 
+    @Test fun disabledSitesAreNeverProbed() = runTest {
+        val (srv, router) = server("/s/ok/" to { MockResponse().setResponseCode(200).setBody("profile") })
+        srv.use {
+            val base = srv.url("/").toString().trimEnd('/')
+            val list = listOf(Site("Live", "$base/s/ok/live/{u}"), Site("Gone", "$base/s/ok/gone/{u}", disabled = "site closed"))
+            val hits = IdentitySource(Http(), srv.endpoints(), { list }).also { it.limiter = RateLimiter(2, 0) }.collect(user)
+            assertEquals(listOf("Live"), hits.filter { it.id != "IDENTITY-summary" && it.id != "IDENTITY-manual" }.map { it.title })
+            assertTrue(router.seen.none { "/gone/" in it.path.orEmpty() }, "a disabled site must not be contacted")
+            assertTrue("1 found" in hits.single { it.id == "IDENTITY-summary" }.detail)
+        }
+    }
+
+    @Test fun bundledDisabledSitesSayWhy() {
+        val wmn = SiteList.parse(java.io.File("src/main/assets/wmn_sites.json").readText())
+        val off = wmn.filter { it.disabled != null }
+        assertTrue(off.map { it.name }.containsAll(listOf("Periscope", "Pillowfort", "VIEWBUG")), off.map { it.name }.toString())
+        off.forEach { assertTrue(it.disabled!!.length > 20, it.name + ": give a reason") }
+    }
+
     @Test fun networkErrorsAreInconclusiveNotAbsent() = runTest {
         val (srv, _) = server("/s/ok/" to { MockResponse().setSocketPolicy(okhttp3.mockwebserver.SocketPolicy.DISCONNECT_AFTER_REQUEST) })
         srv.use {

@@ -77,7 +77,7 @@ class IdentitySource @Inject constructor(
     }
 
     private fun usernameSweep(username: String): Flow<Finding> = channelFlow {
-        val all = sites.load()
+        val all = sites.load().filter { it.disabled == null }
         // A malformed pattern in the site list skips that one site instead of failing the whole sweep.
         val formatOk = all.filter { it.usernameRegex == null || runCatching { Regex(it.usernameRegex).matches(username) }.getOrDefault(false) }
         val unreliable = formatOk.filter { health.shouldSkip(it.name) }

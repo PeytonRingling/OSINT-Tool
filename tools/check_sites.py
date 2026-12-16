@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Site health check: for every site with a known-existing handle, confirm the detection rule still reports it as found, and that a random
-handle is reported absent. Prints a report and exits 1 on any drift. Run from the repo root (weekly via .github/workflows/site-health.yml)."""
+handle is reported absent. Prints a report and exits 1 on any drift. Run from the repo root (weekly via .github/workflows/site-health.yml).
+Sites marked "disabled" in the list are skipped (the app never probes them). Pass site names as arguments to check only those."""
 import json, sys, random, string, re, concurrent.futures as cf, urllib.request, urllib.error, urllib.parse
 UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Mobile Safari/537.36"
 MARKERS = ["just a moment", "client challenge", "attention required", "checking your browser", "cf-browser-verification", "enable javascript and cookies"]
 known_extra = json.load(open("tools/known_accounts.json"))
-sites = []
+only = set(sys.argv[1:])
+sites, disabled = [], 0
 for f in ("app/src/main/assets/sites.json", "app/src/main/assets/wmn_sites.json"):
     for s in json.load(open(f))["sites"]:
+        if only and s["name"] not in only: continue
+        if s.get("disabled"): disabled += 1; continue
         k = s.get("known") or known_extra.get(s["name"])
         if k: sites.append((s, k))
 
@@ -39,6 +43,6 @@ def check(item):
 with cf.ThreadPoolExecutor(16) as ex: results = list(ex.map(check, sites))
 drift = [(n, a, b) for n, a, b in results if "err" not in (a, b) and (a != "found" or b != "absent")]
 blocked = [n for n, a, b in results if "err" in (a, b)]
-print(f"{len(results)} sites checked · {len(drift)} drifted · {len(blocked)} inconclusive (blocked/unreachable)")
+print(f"{len(results)} sites checked · {len(drift)} drifted · {len(blocked)} inconclusive (blocked/unreachable) · {disabled} disabled")
 for n, a, b in drift: print(f"DRIFT {n}: known account -> {a}, random handle -> {b}")
 sys.exit(1 if drift else 0)
