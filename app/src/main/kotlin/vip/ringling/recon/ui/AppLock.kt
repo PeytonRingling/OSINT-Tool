@@ -26,14 +26,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
-/** Device-credential gate using the framework BiometricPrompt (no extra dependency). Fails open only if the device has no screen lock at all. */
+/** Fail closed. Only the framework's successful authentication callback grants access. */
 object AppLockPrompt {
-    fun canAuthenticate(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT < 30) return true // API 29: DEVICE_CREDENTIAL flag unavailable; prompt itself reports errors
-        val bm = context.getSystemService(BiometricManager::class.java)
-        return bm.canAuthenticate(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL) == BiometricManager.BIOMETRIC_SUCCESS
-    }
-
     fun show(context: Context, onSuccess: () -> Unit, onFail: () -> Unit) {
         val builder = BiometricPrompt.Builder(context).setTitle("Unlock Recon")
         if (Build.VERSION.SDK_INT >= 30) {

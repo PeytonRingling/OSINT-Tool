@@ -35,7 +35,7 @@ data class Usage(
     val day: String = "", val today: Int = 0,
     val month: String = "", val thisMonth: Int = 0,
     val lastCode: Int? = null, val limitedAt: Long? = null,
-    val remaining: Int? = null,
+    val remaining: Int? = null, val remainingAt: Long? = null,
 )
 
 class QuotaMeter(private val zone: () -> ZoneId = { ZoneId.systemDefault() }) {
@@ -58,12 +58,26 @@ class QuotaMeter(private val zone: () -> ZoneId = { ZoneId.systemDefault() }) {
             day = day, today = if (u.day == day) u.today + 1 else 1,
             month = month, thisMonth = if (u.month == month) u.thisMonth + 1 else 1,
             lastCode = code ?: u.lastCode, limitedAt = if (code == 429) now else u.limitedAt,
-            remaining = remaining ?: u.remaining,
+            remaining = remaining ?: u.remaining?.takeIf { current(m, u.remainingAt, now) },
+            remainingAt = if (remaining != null) now else u.remainingAt,
         )
     }
 
     /** A source that reads the remaining allowance from the response body (LeakCheck). */
-    fun reportRemaining(m: Metered, remaining: Int) = change(m) { it.copy(remaining = remaining) }
+    fun reportRemaining(m: Metered, remaining: Int, now: Long = System.currentTimeMillis()) =
+        change(m) { it.copy(remaining = remaining, remainingAt = now) }
+
+    private fun current(m: Metered, observed: Long?, now: Long): Boolean {
+        if (observed == null || observed > now) return false
+        val tz = zone()
+        val then = Instant.ofEpochMilli(observed).atZone(tz)
+        val today = Instant.ofEpochMilli(now).atZone(tz)
+        return when {
+            m.window == QuotaWindow.MONTH -> then.year == today.year && then.month == today.month
+            m == Metered.FEC -> then.truncatedTo(java.time.temporal.ChronoUnit.HOURS) == today.truncatedTo(java.time.temporal.ChronoUnit.HOURS)
+            else -> then.toLocalDate() == today.toLocalDate()
+        }
+    }
 
     fun reset() = _usage.update { emptyMap() }.also { persist() }
 
@@ -72,7 +86,7 @@ class QuotaMeter(private val zone: () -> ZoneId = { ZoneId.systemDefault() }) {
         persist()
     }
 
-    private fun persist() { save?.let { s -> runCatching { s(json.encodeToString<Map<Metered, Usage>>(_usage.value)) } } }
+    @Synchronized private fun persist() { save?.let { s -> runCatching { s(json.encodeToString<Map<Metered, Usage>>(_usage.value)) } } }
 
     /** Settings line, e.g. "3 today · 140 of 1,000 this month · rate-limited 2 h ago". Counts from a previous day/month read as 0. */
     fun describe(m: Metered, u: Usage?, now: Long): String {
@@ -85,8 +99,8 @@ class QuotaMeter(private val zone: () -> ZoneId = { ZoneId.systemDefault() }) {
                 QuotaWindow.MONTH -> { add("$today today"); add("$month of ${"%,d".format(m.limit)} this month") }
                 null -> { add("$today today"); add("$month this month") }
             }
-            u?.remaining?.let { add("$it left") }
-            u?.limitedAt?.let { t -> (now - t).takeIf { it < 24 * 3_600_000L }?.let { add("rate-limited ${ago(it)}") } }
+            u?.remaining?.takeIf { current(m, u.remainingAt, now) }?.let { add("$it left") }
+            u?.limitedAt?.let { t -> (now - t).takeIf { it in 0L until 24 * 3_600_000L }?.let { add("rate-limited ${ago(it)}") } }
             if (m.limit != null && m.window != null && (if (m.window == QuotaWindow.DAY) today else month) >= m.limit * 0.8) add("near the free limit")
         }.joinToString(" · ")
     }

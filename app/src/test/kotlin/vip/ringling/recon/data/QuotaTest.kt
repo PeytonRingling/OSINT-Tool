@@ -44,7 +44,7 @@ class QuotaTest {
         m.record(Metered.VIRUSTOTAL, t("2026-10-30T10:30:00Z"), 429)
         val line = m.describe(Metered.VIRUSTOTAL, m.usage.value[Metered.VIRUSTOTAL], t("2026-10-30T12:40:00Z"))
         assertEquals("401 of 500 today · rate-limited 2 h ago · near the free limit", line)
-        m.reportRemaining(Metered.LEAKCHECK, 37)
+        m.reportRemaining(Metered.LEAKCHECK, 37, t("2026-10-30T12:39:00Z"))
         assertTrue("37 left" in m.describe(Metered.LEAKCHECK, m.usage.value[Metered.LEAKCHECK], t("2026-10-30T12:40:00Z")))
     }
 
@@ -56,6 +56,19 @@ class QuotaTest {
         val b = meter().apply { attach(saved) {} }
         assertEquals(a.usage.value, b.usage.value)
         meter().attach("not json") {} // a corrupt file is ignored, not fatal
+    }
+
+    @Test fun remainingExpiresEvenWithoutAnotherRequest() {
+        val m = meter()
+        val start = t("2026-10-30T22:59:00Z")
+        fun left(service: Metered, at: String) = "left" in m.describe(service, m.usage.value[service], t(at))
+        for (service in listOf(Metered.FEC, Metered.VERIPHONE, Metered.LEAKCHECK)) m.record(service, start, 200, 3)
+        assertTrue(!left(Metered.FEC, "2026-10-30T23:00:00Z"))
+        assertTrue(!left(Metered.LEAKCHECK, "2026-10-31T00:00:00Z"))
+        assertTrue(left(Metered.VERIPHONE, "2026-10-31T00:00:00Z"))
+        assertTrue(!left(Metered.VERIPHONE, "2026-11-01T00:00:00Z"))
+        m.reset()
+        assertTrue(m.usage.value.isEmpty())
     }
 
     @Test fun interceptorCountsResponsesAndReadsRemainingHeader() = runTest {

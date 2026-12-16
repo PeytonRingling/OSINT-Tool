@@ -12,6 +12,13 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.shareIn
+import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 
 private val Context.store by preferencesDataStore("recon_settings")
 
@@ -47,7 +54,15 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             opsec = p[opsecKey] ?: false,
             loaded = true,
         )
-    }
+    }.retryWhen { cause, _ ->
+        if (cause !is java.io.IOException) return@retryWhen false
+        kotlinx.coroutines.delay(1000)
+        true
+    }.onEach { s ->
+        // Publish only after applying the saved privacy policy. Until then the network remains blocked.
+        vip.ringling.recon.data.net.Opsec.on = s.opsec
+        vip.ringling.recon.data.net.ProxyState.apply(s.proxyMode, s.proxyHost, s.proxyPort)
+    }.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.IO), SharingStarted.Eagerly, replay = 1)
 
     suspend fun setTheme(mode: ThemeMode) = context.store.edit { it[themeKey] = mode.name }
     suspend fun setDynamic(on: Boolean) = context.store.edit { it[dynamicKey] = on }

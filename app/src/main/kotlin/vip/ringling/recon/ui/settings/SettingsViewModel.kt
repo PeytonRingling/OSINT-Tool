@@ -34,13 +34,27 @@ class SettingsViewModel @Inject constructor(
         repo.setAutoRescan(on)
         vip.ringling.recon.data.watch.AutoRescanScheduler.sync(appContext, on)
     }
-    fun wipeEverything() = viewModelScope.launch { guard.wipeEverything() }
+    fun wipeEverything() = viewModelScope.launch {
+        if (!guard.wipeEverything()) showMessage("Android could not clear Recon. Use Clear storage in Android app settings.")
+    }
+
+    private fun showMessage(message: String) {
+        android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
+    }
     suspend fun testRoute() = route.test()
     suspend fun encryptedBackup(passphrase: CharArray): String = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.exportEncrypted(passphrase) } finally { passphrase.fill(' ') } }
     suspend fun importBackup(text: String, passphrase: CharArray? = null) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.import(text, passphrase) } finally { passphrase?.fill(' ') } }
     private val meter = vip.ringling.recon.data.net.QuotaMeter.shared
-    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, history.records, updates.state, meter.usage) { s, k, h, u, q ->
-        val now = System.currentTimeMillis()
+    private val clock = kotlinx.coroutines.flow.flow {
+        while (true) {
+            emit(Unit)
+            kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
+        }
+    }
+    private val usage = combine(meter.usage, clock) { q, _ -> q to System.currentTimeMillis() }
+
+    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, history.records, updates.state, usage) { s, k, h, u, timed ->
+        val (q, now) = timed
         val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, q[m], now) + " · " + m.note }
         SettingsUiState(s, k, h.size, BuildConfig.VERSION_NAME, updates.installedBuild, u, vip.ringling.recon.data.db.DbEncryption.status, quota)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
@@ -51,7 +65,11 @@ class SettingsViewModel @Inject constructor(
     fun setProxyMode(m: vip.ringling.recon.data.net.ProxyMode) = viewModelScope.launch { repo.setProxyMode(m) }
     fun setProxyHost(h: String) = viewModelScope.launch { repo.setProxyHost(h) }
     fun setProxyPort(p: Int) = viewModelScope.launch { repo.setProxyPort(p) }
-    fun setAppLock(on: Boolean) = viewModelScope.launch { repo.setAppLock(on) }
+    fun setAppLock(on: Boolean) = viewModelScope.launch {
+        if (on && appContext.getSystemService(android.app.KeyguardManager::class.java)?.isDeviceSecure != true) {
+            showMessage("Set up a device screen lock before enabling app lock.")
+        } else repo.setAppLock(on)
+    }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
     fun setKey(id: ApiKeyId, v: String) = apiKeys.set(id, v)
     fun checkUpdate() = updates.check()

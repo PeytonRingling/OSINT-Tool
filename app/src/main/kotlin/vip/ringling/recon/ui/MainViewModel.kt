@@ -9,7 +9,6 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
@@ -28,7 +27,6 @@ import vip.ringling.recon.domain.ScanRecord
 @HiltViewModel
 class MainViewModel @Inject constructor(
     private val settingsRepo: SettingsRepository,
-    settings: SettingsRepository,
     private val controller: ScanController,
     private val userLocation: UserLocation,
     private val updates: UpdateManager,
@@ -36,7 +34,7 @@ class MainViewModel @Inject constructor(
     private val apiKeys: vip.ringling.recon.data.secret.ApiKeys,
 ) : ViewModel() {
     /** True on a fresh install (settings loaded, never dismissed, no key saved yet). */
-    val firstRun: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(settings.settings, apiKeys.keys) { s, k -> s.loaded && !s.onboarded && k.isEmpty() }
+    val firstRun: StateFlow<Boolean> = kotlinx.coroutines.flow.combine(settingsRepo.settings, apiKeys.keys) { s, k -> s.loaded && !s.onboarded && k.isEmpty() }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun dismissWelcome() { viewModelScope.launch { settingsRepo.setOnboarded() } }
     /** Bumped when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
@@ -64,13 +62,11 @@ class MainViewModel @Inject constructor(
     fun dismissBatch() = controller.dismissBatch()
     fun cancelBatch() = controller.cancelBatch()
     fun setMapSatellite(on: Boolean) { viewModelScope.launch { settingsRepo.setMapSatellite(on) } }
-    /** Synchronous read of the lock setting for the very first frame (DataStore is fast but async). */
-    fun appLockNow(): Boolean = kotlinx.coroutines.runBlocking { settingsRepo.settings.first().appLock }
     val me: StateFlow<GeoPoint?> = userLocation.location
     fun hasLocationPermission() = userLocation.hasPermission()
     fun refreshLocation() { viewModelScope.launch { userLocation.refresh() } }
 
-    val settings: StateFlow<AppSettings> = settings.settings
+    val settings: StateFlow<AppSettings> = settingsRepo.settings
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppSettings())
     val scanCompleted: SharedFlow<Unit> = controller.completed
 }
