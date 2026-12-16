@@ -51,9 +51,9 @@ class MainActivity : ComponentActivity() {
             }
         }
         lifecycleScope.launch {
-            policies.settings.map { it.appLock }.distinctUntilChanged().collect { on ->
+            policies.settings.map { it.appLock to it.secureWindow }.distinctUntilChanged().collect { (on, secure) ->
                 lockEnabled = on
-                if (on) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
                 if (!ready) {
                     locked = on

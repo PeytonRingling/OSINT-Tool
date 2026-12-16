@@ -1,6 +1,5 @@
 package vip.ringling.recon.ui
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
@@ -61,10 +60,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
             detail = DetailActions(
                 onCopy = { f ->
                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cm.setPrimaryClip(ClipData.newPlainText("Recon finding", Export.text(f)).apply {
-                        // Keeps the text out of the clipboard preview and history on Android 13+.
-                        description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-                    })
+                    cm.setPrimaryClip(sensitiveClip("Recon finding", Export.text(f)))
                     scope.launch { snackbar.showSnackbar("Copied") }
                 },
                 onShare = { f ->

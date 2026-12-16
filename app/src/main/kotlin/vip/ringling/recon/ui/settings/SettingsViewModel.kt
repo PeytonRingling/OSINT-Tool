@@ -51,12 +51,12 @@ class SettingsViewModel @Inject constructor(
             kotlinx.coroutines.delay(60_000L - System.currentTimeMillis() % 60_000L)
         }
     }
-    private val usage = combine(meter.usage, clock) { q, _ -> q to System.currentTimeMillis() }
-
-    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, history.records, updates.state, usage) { s, k, h, u, timed ->
-        val (q, now) = timed
-        val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, q[m], now) + " · " + m.note }
-        SettingsUiState(s, k, h.size, BuildConfig.VERSION_NAME, updates.installedBuild, u, vip.ringling.recon.data.db.DbEncryption.status, quota)
+    private val usage = combine(history.records, updates.state, meter.usage, vip.ringling.recon.data.db.DbEncryption.statusFlow) { h, u, q, db -> Live(h.size, u, q, db) }
+    private data class Live(val history: Int, val update: vip.ringling.recon.data.update.UpdateState, val quota: Map<vip.ringling.recon.data.net.Metered, vip.ringling.recon.data.net.Usage>, val db: vip.ringling.recon.data.db.DbStatus?)
+    val state: StateFlow<SettingsUiState> = combine(repo.settings, apiKeys.keys, usage, clock) { s, k, x, _ ->
+        val now = System.currentTimeMillis()
+        val quota = vip.ringling.recon.data.net.Metered.entries.associate { m -> m.key to meter.describe(m, x.quota[m], now) + " · " + m.note }
+        SettingsUiState(s, k, x.history, BuildConfig.VERSION_NAME, updates.installedBuild, x.update, x.db, quota)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), SettingsUiState())
 
     fun setTheme(m: ThemeMode) = viewModelScope.launch { repo.setTheme(m) }
@@ -71,6 +71,7 @@ class SettingsViewModel @Inject constructor(
         } else repo.setAppLock(on)
     }
     fun setOpsec(on: Boolean) = viewModelScope.launch { repo.setOpsec(on) }
+    fun setSecureScreen(on: Boolean) = viewModelScope.launch { repo.setSecureScreen(on) }
     fun setKey(id: ApiKeyId, v: String) = apiKeys.set(id, v)
     fun checkUpdate() = updates.check()
     fun installUpdate() = updates.downloadAndInstall()

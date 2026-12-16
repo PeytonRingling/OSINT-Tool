@@ -242,7 +242,7 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onSites = { nav.navigate("settings/sites") }),
                             contentPadding = pad,
                         )
                     }
@@ -266,6 +266,7 @@ fun ReconApp() {
                             vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
                         } else detail()
                     }
+                    composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.popBackStack() }) }
                     composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.popBackStack() }) }
                     composable("finding/{id}") {
                         val vm: DetailViewModel = hiltViewModel()
@@ -343,6 +344,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val vm: vip.ringling.recon.ui.radar.RadarViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val st by vm.state.collectAsStateWithLifecycle()
+    val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
     var showAddress by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -353,8 +355,10 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
             onPhoto = { pickPhoto.launch("image/*") }, onNewCase = { main.requestNewCase(); nav.goTab(Tab.CASES) }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
+            onStorageDetails = { nav.goTab(Tab.SETTINGS) },
         ),
         contentPadding = pad, wide = expanded,
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db),
     )
 }
 

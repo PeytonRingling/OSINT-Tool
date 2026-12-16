@@ -95,6 +95,8 @@ data class SettingsActions(
     val onAutoRescan: (Boolean) -> Unit = {},
     val onWipe: () -> Unit = {},
     val onOpsec: (Boolean) -> Unit = {},
+    val onSecureScreen: (Boolean) -> Unit = {},
+    val onSites: () -> Unit = {},
     val onTestRoute: suspend () -> vip.ringling.recon.data.net.RouteResult = { vip.ringling.recon.data.net.RouteResult.Failed("not available") },
 )
 
@@ -119,10 +121,10 @@ fun SettingsScreen(
             if (wide) {
                 Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                     Column(Modifier.weight(1f)) { PrivacySection(state, actions); DisplaySection(state, actions) }
-                    Column(Modifier.weight(1f)) { KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state) }
+                    Column(Modifier.weight(1f)) { SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state) }
                 }
             } else {
-                PrivacySection(state, actions); DisplaySection(state, actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state)
+                PrivacySection(state, actions); DisplaySection(state, actions); SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state)
             }
         }
     }
@@ -177,6 +179,8 @@ private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
     val sig = ReconTheme.signal
     val modes = ProxyMode.entries
     SysSection("Privacy & network") {
+        PrivacyCheckPanel(state, a)
+        Divider()
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Route lookups through a proxy", color = sig.text, style = MaterialTheme.typography.titleSmall)
             SegmentedControl(modes.map { it.label.substringBefore(" (").let { l -> if (l == "Custom SOCKS5") "Custom" else l } }, state.settings.proxyMode.ordinal, { a.onProxyMode(modes[it]) })
@@ -195,6 +199,40 @@ private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
         SwitchRow("OPSEC mode", "Never contact a target's own server from your address: photos load only when tapped, links open only in Tor Browser (or are copied), and the link inspector needs Tor or a proxy.", state.settings.opsec, a.onOpsec)
         Divider()
         SwitchRow("App lock", "Fingerprint, face or PIN. Hides Recon from recents.", state.settings.appLock, a.onAppLock)
+        Divider()
+        SwitchRow(
+            "Block screenshots",
+            if (state.settings.appLock) "Always on while App lock is on." else "Hides Recon from screenshots, screen recordings and the recents preview.",
+            state.settings.secureWindow, a.onSecureScreen,
+        )
+    }
+}
+
+/** Flags what weakens privacy right now (unencrypted history, OPSEC off, screenshots allowed), with a one-tap fix where there is one. */
+@Composable
+private fun PrivacyCheckPanel(state: SettingsUiState, a: SettingsActions) {
+    val sig = ReconTheme.signal
+    val items = vip.ringling.recon.data.PrivacyCheck.evaluate(state.dbStatus, state.settings)
+    val open = items.count { !it.ok }
+    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Privacy check", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
+            StatusTag(if (open == 0) "All clear" else "$open to review", if (open == 0) Tone.SAFE else Tone.ALERT)
+        }
+        items.forEach { item ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Led(true, tone = if (item.ok) Tone.SAFE else Tone.ALERT)
+                Column(Modifier.weight(1f)) {
+                    Text(item.title, color = if (item.ok) sig.text else sig.alertText, style = MaterialTheme.typography.bodyMedium)
+                    Text(item.detail, color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                }
+                if (!item.ok) when (item.kind) {
+                    vip.ringling.recon.data.PrivacyCheck.Kind.OPSEC -> SignalButton("Turn on", { a.onOpsec(true) }, mono = true)
+                    vip.ringling.recon.data.PrivacyCheck.Kind.SCREEN -> SignalButton("Turn on", { a.onSecureScreen(true) }, mono = true)
+                    vip.ringling.recon.data.PrivacyCheck.Kind.STORAGE -> Unit // nothing to toggle: the reason and what to do are in the text
+                }
+            }
+        }
     }
 }
 
@@ -225,6 +263,20 @@ private fun DisplaySection(state: SettingsUiState, a: SettingsActions) {
         SwitchRow("Dynamic color", "Material You. Dark stays true black.", state.settings.dynamicColor, a.onDynamic)
         Divider()
         SwitchRow("Haptics", "Vibrate when a scan completes.", state.settings.haptics, a.onHaptics)
+    }
+}
+
+@Composable
+private fun SourcesSection(a: SettingsActions) {
+    val sig = ReconTheme.signal
+    SysSection("Sources") {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Username sites", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                Text("Choose which sites a username sweep checks, and see which are working, drifted or blocked.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            SignalButton("Manage", a.onSites, mono = true)
+        }
     }
 }
 

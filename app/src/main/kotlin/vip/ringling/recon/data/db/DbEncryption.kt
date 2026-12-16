@@ -21,13 +21,21 @@ import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
  * Everything here is best-effort and fail-safe: if the native library or Keystore is unavailable (or the conversion fails), [prepare]
  * returns null and the database simply stays as it is, so the app never loses data or refuses to start.
  */
-/** Whether the Room database is encrypted right now, and (when not) why. Shown in System → Data. */
-data class DbStatus(val encrypted: Boolean, val reason: String = "")
+/**
+ * Whether the Room database is encrypted right now, and (when not) why. Shown in System → Data and, while not encrypted, as a banner on Radar.
+ * [sessionOnly]: the saved database couldn't be opened, so this run works in memory and nothing new is kept after Recon closes.
+ */
+data class DbStatus(val encrypted: Boolean, val reason: String = "", val sessionOnly: Boolean = false)
 
 object DbEncryption {
+    private val state = kotlinx.coroutines.flow.MutableStateFlow<DbStatus?>(null)
+
     /** Set by [prepare]; `null` until the database has been opened. */
-    @Volatile var status: DbStatus? = null
-        private set
+    val statusFlow: kotlinx.coroutines.flow.StateFlow<DbStatus?> = state
+
+    var status: DbStatus?
+        get() = state.value
+        private set(value) { state.value = value }
 
     private const val DB = "recon.db"
     private val PLAIN_HEADER = "SQLite format 3\u0000".toByteArray(Charsets.ISO_8859_1)
@@ -40,7 +48,7 @@ object DbEncryption {
             is DbKey.Unreadable -> {
                 // The key exists but can't be decrypted right now (Keystore hiccup, device just booted...). Never delete or replace anything:
                 // the next launch may read it fine. This run uses a throwaway in-memory database instead of the real one.
-                status = DbStatus(false, "The database key couldn't be read (${k.reason.take(120)}). Your data was left untouched; restart Recon to try again.")
+                status = DbStatus(false, "The database key couldn't be read (${k.reason.take(120)}). Your data was left untouched; restart Recon to try again.", sessionOnly = true)
                 throw DbKeyUnreadable(k.reason)
             }
             DbKey.Missing -> {

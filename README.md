@@ -12,7 +12,7 @@ Screenshots (phone and Pixel Fold unfolded, dark and light) are in `docs/screens
 
 ## Build
 
-Requires **JDK 21** and the Android SDK.
+Requires **JDK 21** and the Android SDK (platform `android-37.2`, build-tools 37).
 
 ```
 export ANDROID_HOME=/path/to/android-sdk
@@ -25,6 +25,10 @@ fails) and the unit tests. Actions are pinned to commit SHAs, and Dependabot pro
 
 Every push to `main` publishes `Recon.apk` to the rolling `latest` pre-release. The repo is public, so the in-app updater needs
 no token. It installs an update only if the APK is signed with the same certificate as the installed app.
+
+Each build is also kept as its own release, `v0.1.<build>` (the build number is the workflow run number and the app's versionCode).
+The updater reads only the rolling `latest` release. A manual "Build APK" run from another branch (`gh workflow run build.yml --ref <branch>`)
+publishes a test build: it moves `latest` too, and its versioned copy is a pre-release.
 
 ## Release signing
 
