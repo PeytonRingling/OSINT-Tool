@@ -38,6 +38,24 @@ import vip.ringling.recon.ui.theme.ReconTheme
 class LockGateTest {
     @get:Rule val rule = createComposeRule()
 
+    @Test fun relockingRemovesContentAndRestoresSaveableStateAfterUnlock() {
+        var locked by mutableStateOf(false)
+        rule.setContent {
+            ReconTheme {
+                LockGate(locked, lockScreen = { LockScreen(onUnlock = { locked = false }) }) {
+                    var label by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("Start") }
+                    Text(label, Modifier.clickable { label = "Saved" })
+                }
+            }
+        }
+        rule.onNodeWithText("Start").performClick()
+        rule.onNodeWithText("Saved").assertExists()
+        rule.runOnIdle { locked = true }
+        rule.onNodeWithText("Saved").assertDoesNotExist()
+        rule.onNodeWithText("Unlock").performClick()
+        rule.onNodeWithText("Saved").assertExists()
+    }
+
     @Test fun lockedContentCanNotBeTappedOrRead() {
         var hits = 0; var unlocks = 0
         var locked by mutableStateOf(true)

@@ -20,6 +20,7 @@ import kotlinx.coroutines.launch
 import vip.ringling.recon.ui.AppLockPrompt
 import vip.ringling.recon.domain.Incoming
 import vip.ringling.recon.domain.IncomingText
+import vip.ringling.recon.ui.LockGate
 import vip.ringling.recon.ui.LockScreen
 import vip.ringling.recon.ui.MainViewModel
 import vip.ringling.recon.ui.ReconRoot
@@ -41,10 +42,12 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         setContent {
-            when {
-                !ready -> ReconTheme { androidx.compose.material3.Text("Loading Recon…") }
-                locked -> ReconTheme { LockScreen(onUnlock = ::promptUnlock) }
-                else -> ReconRoot(vm)
+            if (!ready) {
+                ReconTheme { androidx.compose.material3.Text("Loading Recon…") }
+            } else {
+                LockGate(locked, lockScreen = {
+                    ReconTheme { LockScreen(onUnlock = ::promptUnlock) }
+                }) { ReconRoot(vm) }
             }
         }
         lifecycleScope.launch {
@@ -88,6 +91,7 @@ class MainActivity : ComponentActivity() {
         val attempt = ++generation
         fun failed() {
             if (attempt != generation) return
+            generation++
             authenticating = false
             android.widget.Toast.makeText(this, "Still locked. Check your device screen lock and retry.", android.widget.Toast.LENGTH_SHORT).show()
         }
@@ -95,6 +99,7 @@ class MainActivity : ComponentActivity() {
         try {
             AppLockPrompt.show(this, onSuccess = {
                 if (acceptUnlock(attempt, generation, lifecycle.currentState)) {
+                    generation++
                     authenticating = false
                     locked = false
                     enter()

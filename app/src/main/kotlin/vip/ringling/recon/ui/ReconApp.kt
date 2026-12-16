@@ -215,7 +215,15 @@ fun ReconApp() {
                         }
                         val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
                             if (uri != null) scope.launch {
-                                val text = runCatching { ctx.contentResolver.openInputStream(uri)?.use { it.readBytes().decodeToString() } }.getOrNull()
+                                val text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                                    try {
+                                        ctx.contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
+                                    } catch (_: java.io.IOException) {
+                                        null
+                                    } catch (_: SecurityException) {
+                                        null
+                                    }
+                                }
                                 if (text == null) snackbar.showSnackbar("Couldn't read that file") else importNow(text, null)
                             }
                         }

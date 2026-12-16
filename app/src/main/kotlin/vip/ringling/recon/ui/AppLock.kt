@@ -21,9 +21,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 
 /** Fail closed. Only the framework's successful authentication callback grants access. */
@@ -42,23 +39,11 @@ object AppLockPrompt {
     }
 }
 
-/**
- * Shows [content] and, while [locked], covers it with [lockScreen]. The cover takes every touch (only its own buttons react) and the content is
- * removed from the accessibility tree, so nothing behind the lock can be tapped blind or read by a screen reader. The content stays composed,
- * so unlocking returns to exactly where the user was.
- */
+/** Remove private content (including dialog windows) while locked. Keep saveable navigation and picker state. */
 @Composable
 fun LockGate(locked: Boolean, lockScreen: @Composable () -> Unit, content: @Composable () -> Unit) {
-    Box {
-        Box(if (locked) Modifier.clearAndSetSemantics { } else Modifier) { content() }
-        if (locked) {
-            Box(
-                Modifier.fillMaxSize().pointerInput(Unit) {
-                    awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Main).changes.forEach { it.consume() } }
-                },
-            ) { lockScreen() }
-        }
-    }
+    val state = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
+    if (locked) lockScreen() else state.SaveableStateProvider("unlocked", content)
 }
 
 @Composable
