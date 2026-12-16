@@ -146,6 +146,9 @@ interface CaseFileDao {
     @Query("SELECT * FROM case_notes ORDER BY ts DESC")
     fun notes(): Flow<List<CaseNoteEntity>>
 
+    @Query("SELECT * FROM case_notes WHERE caseId = :caseId")
+    suspend fun notesFor(caseId: String): List<CaseNoteEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertCase(e: CaseFileEntity)
 
