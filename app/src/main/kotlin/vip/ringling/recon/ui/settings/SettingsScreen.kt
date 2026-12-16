@@ -422,9 +422,11 @@ private fun DataSection(state: SettingsUiState, a: SettingsActions) {
             Text("${stats.scans} scans · ${stats.logs} log entries · ${stats.cases} cases · ${stats.notes} notes · ${stats.watches} watches")
             Text("Clearing history frees about ${size(stats.historyBytes)} for reuse inside the database. The file may keep its size.", color = sig.muted)
             val date = state.settings.lastBackup
-            Text(if (date == 0L) "No backup recorded yet" else "Last backup saved · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(date)))
+            Text(if (date == 0L) "No complete backup recorded yet" else "Last complete backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(date)))
+            val partial = state.settings.lastPartialBackup
+            if (partial > 0L) Text("Last partial backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(partial)))
         }
-        SwitchRow("Backup reminders", "Show an in-app reminder after 30 days or when no backup is recorded.", state.settings.backupReminders, a.onReminders)
+        SwitchRow("Backup reminders", "Show an in-app reminder after 30 days or when no complete backup is recorded.", state.settings.backupReminders, a.onReminders)
         Divider()
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {

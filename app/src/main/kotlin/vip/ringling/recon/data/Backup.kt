@@ -47,10 +47,21 @@ internal suspend fun readBackup(input: java.io.InputStream, limit: Int = MAX_BAC
     return result.toString("UTF-8")
 }
 
-data class RestorePlan internal constructor(
-    internal val file: BackupFile, internal val watches: List<WatchEntity>,
-    val conflicts: Int,
+internal data class MatchingRows(
+    val scans: Set<ScanEntity>, val snapshots: Set<SnapshotEntity>, val cases: Set<CaseFileEntity>,
+    val targets: Set<CaseTargetEntity>, val notes: Set<CaseNoteEntity>, val watches: Set<WatchEntity>,
 ) {
+    val count get() = scans.size + snapshots.size + cases.size + watches.size
+}
+
+class ReviewChanged(val updated: RestorePlan) : Exception("Local records changed. Review the updated backup preview.")
+
+class RestorePlan internal constructor(
+    internal val file: BackupFile, internal val watches: List<WatchEntity>,
+    internal val matching: MatchingRows,
+    val refreshed: Boolean = false,
+) {
+    val conflicts get() = matching.count
     val total get() = file.scans.size + file.snapshots.size + file.cases.size + watches.size
     val description get() = "${file.scans.size} scans, ${file.snapshots.size} log entries, ${file.cases.size} cases, ${watches.size} watches. " +
         "${total - conflicts} new, $conflicts matching IDs. Merge updates matching scans and case details, combines notes and targets, and keeps newer watch checks."
@@ -144,7 +155,21 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         onSuccess = { restore(it, true, scheduleWatches) }, onFailure = { Result.failure(it) },
     )
 
-    private suspend fun existing() = listOf(scans.ids().toSet(), snapshots.ids().toSet(), caseDao.ids().toSet(), watch.snapshot().map { it.id }.toSet())
+    // Compare values too. A name, note or baseline can change without changing its ID.
+    private suspend fun matching(b: BackupFile, watches: List<WatchEntity>): MatchingRows {
+        val scanIds = b.scans.map { it.id }.toSet()
+        val snapshotIds = b.snapshots.map { it.id }.toSet()
+        val caseIds = b.cases.map { it.id }.toSet()
+        val watchIds = watches.map { it.id }.toSet()
+        return MatchingRows(
+            scans.scanRows().filterTo(mutableSetOf()) { it.id in scanIds },
+            snapshots.snapshot().filterTo(mutableSetOf()) { it.id in snapshotIds },
+            caseDao.caseRows().filterTo(mutableSetOf()) { it.id in caseIds },
+            caseDao.targetRows().filterTo(mutableSetOf()) { it.caseId in caseIds },
+            caseDao.noteRows().filterTo(mutableSetOf()) { it.caseId in caseIds },
+            watch.snapshot().filterTo(mutableSetOf()) { it.id in watchIds },
+        )
+    }
 
     suspend fun preview(text: String, passphrase: CharArray?): Result<RestorePlan> = runCatching {
         if (text.length > MAX_BACKUP_BYTES || text.toByteArray().size > MAX_BACKUP_BYTES) throw BackupLimit()
@@ -152,14 +177,15 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         val b = json.decodeFromString(BackupFile.serializer(), plain)
         require(b.format == BackupFile.FORMAT) { "Not a Recon backup" }
         val watches = validate(b)
-        val ids = db.withTransaction { existing() }
-        RestorePlan(b, watches, b.scans.count { it.id in ids[0] } + b.snapshots.count { it.id in ids[1] } +
-            b.cases.count { it.id in ids[2] } + watches.count { it.id in ids[3] })
+        RestorePlan(b, watches, db.withTransaction { matching(b, watches) })
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun restore(plan: RestorePlan, merge: Boolean, scheduleWatches: () -> Unit = {}): Result<ImportSummary> = runCatching {
-        val summary = db.withTransaction {
-            val ids = existing()
+        val (summary, hasWatches) = db.withTransaction {
+            val current = matching(plan.file, plan.watches)
+            if (current != plan.matching) throw ReviewChanged(RestorePlan(plan.file, plan.watches, current, refreshed = true))
+            val ids = listOf(current.scans.map { it.id }.toSet(), current.snapshots.map { it.id }.toSet(),
+                current.cases.map { it.id }.toSet(), current.watches.map { it.id }.toSet())
             val b = if (merge) plan.file else plan.file.copy(
                 scans = plan.file.scans.filterNot { it.id in ids[0] },
                 snapshots = plan.file.snapshots.filterNot { it.id in ids[1] },
@@ -181,15 +207,15 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
                 val existing = local[row.id]
                 if (existing == null || (b.version == 2 && existing.lastChecked <= row.lastChecked)) watch.upsert(row)
             }
-            ImportSummary(b.scans.size, b.cases.size, watches.size)
+            ImportSummary(b.scans.size, b.cases.size, watches.size) to watch.snapshot().isNotEmpty()
         }
         // WorkManager runs outside Room. A scheduling error cannot roll back the committed data.
-        if (summary.watch == 0) summary else try {
+        if (!hasWatches) summary else try {
             scheduleWatches()
             summary
         } catch (cancelled: kotlinx.coroutines.CancellationException) {
             throw cancelled
-        } catch (_: RuntimeException) {
+        } catch (_: Exception) {
             summary.copy(schedulingFailed = true)
         }
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }

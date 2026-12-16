@@ -23,6 +23,7 @@ class ReconActions(
     val detail: DetailActions,
     val exportScan: (ScanInput, List<Finding>) -> Unit,
     /** Save arbitrary bytes through the system file picker (case reports). */
+    val saveBackup: (String, ByteArray, Boolean) -> Unit = { _, _, _ -> },
     val saveFile: (String, ByteArray) -> Unit = { _, _ -> },
     val shareText: (String, String) -> Unit = { _, _ -> },
     val redacted: Boolean = true,
@@ -36,9 +37,15 @@ internal class PendingExports : androidx.lifecycle.ViewModel() {
         private set
 
     fun stageJson(value: String) { json = value.toByteArray() }
-    fun stageFile(data: ByteArray, backup: Boolean = false) { file = data; isBackup = backup }
+    var partial = false
+        private set
+    fun stageFile(data: ByteArray, backup: Boolean = false, partial: Boolean = false) {
+        file = data
+        isBackup = backup
+        this.partial = partial
+    }
     fun takeJson(): ByteArray? = json.also { json = null }
-    fun takeFile(): ByteArray? = file.also { file = null; isBackup = false }
+    fun takeFile(): ByteArray? = file.also { file = null; isBackup = false; partial = false }
 }
 
 /** Allow-list only aggregate values. Never try to scrub arbitrary free text with patterns. */
@@ -52,13 +59,13 @@ private fun summaryJson(findings: List<Finding>) = vip.ringling.recon.domain.Sev
 ) { severity -> "\"${severity.name}\":${findings.count { it.severity == severity }}" }
 
 @Composable
-fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}, redact: Boolean = true, onBackupSaved: () -> Unit = {}): ReconActions {
+fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit = {}, onRunPaid: (Finding) -> Unit = {}, redact: Boolean = true, onBackupSaved: (Boolean) -> Unit = {}): ReconActions {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val pending: PendingExports = androidx.lifecycle.viewmodel.compose.viewModel(
         viewModelStoreOwner = androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity,
     )
-    fun finish(uri: android.net.Uri?, data: ByteArray?, success: String, backup: Boolean = false) {
+    fun finish(uri: android.net.Uri?, data: ByteArray?, success: String, backup: Boolean = false, partial: Boolean = false) {
         if (uri == null) return
         scope.launch {
             val saved = data != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
@@ -70,7 +77,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                     false
                 }
             }
-            if (saved && backup) onBackupSaved()
+            if (saved && backup) onBackupSaved(partial)
             snackbar.showSnackbar(if (saved) success else "Export failed. Please try again.")
         }
     }
@@ -80,7 +87,8 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
     fun export(name: String, json: String) { pending.stageJson(json); launcher.launch(name) }
     val bytesLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("*/*")) { uri ->
         val backup = pending.isBackup
-        finish(uri, pending.takeFile(), "Saved", backup)
+        val partial = pending.partial
+        finish(uri, pending.takeFile(), "Saved", backup, partial)
     }
 
     val pivot by androidx.compose.runtime.rememberUpdatedState(onPivot)
@@ -113,7 +121,8 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                 },
             ),
             exportScan = { input, findings -> if (redact) export("recon-summary.json", summaryJson(findings)) else export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
-            saveFile = { name, data -> pending.stageFile(data, name.endsWith(".recon")); bytesLauncher.launch(name) },
+            saveBackup = { name, data, partial -> pending.stageFile(data, backup = true, partial = partial); bytesLauncher.launch(name) },
+            saveFile = { name, data -> pending.stageFile(data); bytesLauncher.launch(name) },
             shareText = { title, text ->
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, title) }
                 context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

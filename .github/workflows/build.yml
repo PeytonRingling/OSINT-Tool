@@ -17,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 0
 
       - uses: gradle/actions/wrapper-validation@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
@@ -70,6 +72,33 @@ jobs:
         id: meta
         run: echo "sha=$(sha256sum Recon.apk | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
 
+      - name: Collect changes since the last rolling build
+        if: github.ref == 'refs/heads/main'
+        id: notes
+        shell: python
+        run: |
+          import os, subprocess
+
+          def git(*args):
+              return subprocess.check_output(["git", *args], text=True).strip()
+
+          span = "HEAD"
+          limit = 1
+          tag = "refs/tags/latest"
+          if git("tag", "--list", "latest") and git("rev-parse", tag + "^{commit}") != git("rev-parse", "HEAD"):
+              if subprocess.run(["git", "merge-base", "--is-ancestor", tag, "HEAD"]).returncode == 0:
+                  span = tag + "..HEAD"
+                  limit = 6
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("changes<<END_CHANGES", file=out)
+              for sha in git("log", "--first-parent", "--format=%H", "-n", str(limit), span).splitlines():
+                  lines = git("show", "-s", "--format=%B", sha).splitlines()
+                  title = lines[0] if lines else sha[:8]
+                  if title.startswith("Merge pull request "):
+                      title = next((line.strip() for line in lines[1:] if line.strip()), title)
+                  print("change: " + title[:200], file=out)
+              print("END_CHANGES", file=out)
+
       - name: Move the rolling tag
         if: github.ref == 'refs/heads/main'
         run: |
@@ -91,9 +120,7 @@ jobs:
             Rolling build of `${{ github.sha }}` — sideload `Recon.apk`; it installs over the previous build, or use Settings → Updates in the app.
             build: ${{ github.run_number }}
             sha256: ${{ steps.meta.outputs.sha }}
-            change: Review backup conflicts, check storage use and set backup reminders.
-            change: Choose app lock timing, temporary sessions and redacted reports.
-            change: Improved text contrast and larger controls.
+            ${{ steps.notes.outputs.changes }}
 
       # A permanent copy of every build under its own version tag, so older builds stay downloadable. The in-app updater keeps reading
       # the rolling "latest" release above (it looks up the tag "latest"), so this does not change how updates are found.
@@ -111,6 +138,4 @@ jobs:
             Build ${{ github.run_number }} of `${{ github.sha }}` (${{ github.ref_name }}). Sideload `Recon.apk`. Only main builds are offered by the in-app updater.
             build: ${{ github.run_number }}
             sha256: ${{ steps.meta.outputs.sha }}
-            change: Review backup conflicts, check storage use and set backup reminders.
-            change: Choose app lock timing, temporary sessions and redacted reports.
-            change: Improved text contrast and larger controls.
+            ${{ steps.notes.outputs.changes }}

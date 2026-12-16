@@ -15,6 +15,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
 import kotlinx.coroutines.flow.retryWhen
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,16 +40,17 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val opsecKey = booleanPreferencesKey("opsec")
     private val reminders = booleanPreferencesKey("backup_reminders")
+    private val partialBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_partial_backup")
     private val lastBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_backup")
     private val lockDelay = intPreferencesKey("lock_seconds")
     private val widget = booleanPreferencesKey("allow_locked_widget")
     private val redact = booleanPreferencesKey("redact_reports")
     private val secureScreenKey = booleanPreferencesKey("secure_screen")
 
-    private val retries = kotlinx.coroutines.channels.Channel<Unit>(kotlinx.coroutines.channels.Channel.CONFLATED)
-    fun retryLoad() { retries.trySend(Unit) }
+    private val retries = MutableStateFlow(0L)
+    fun retryLoad() { retries.value++ }
 
-    val settings: Flow<AppSettings> = context.store.data.map { p ->
+    val settings: Flow<AppSettings> = restartable(retries, context.store.data).map { p ->
         AppSettings(
             themeMode = p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             dynamicColor = p[dynamicKey] ?: false,
@@ -67,12 +70,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             redactReports = p[redact] ?: true,
             backupReminders = p[reminders] ?: false,
             lastBackup = p[lastBackupKey] ?: 0L,
+            lastPartialBackup = p[partialBackupKey] ?: 0L,
             loaded = true,
         )
-    }.retryWhen { cause, _ ->
-        if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) return@retryWhen false
-        kotlinx.coroutines.withTimeoutOrNull(10_000L) { retries.receive() }
-        true
     }.onEach { s ->
         // Publish only after applying the saved privacy policy. Until then the network remains blocked.
         vip.ringling.recon.data.net.Opsec.on = s.opsec
@@ -92,11 +92,21 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setOpsec(on: Boolean) = context.store.edit { it[opsecKey] = on }
     suspend fun setLockSeconds(value: Int) = context.store.edit { it[lockDelay] = value }
     suspend fun setReminders(on: Boolean) = context.store.edit { it[reminders] = on }
-    suspend fun recordBackup() = context.store.edit { it[lastBackupKey] = System.currentTimeMillis() }
+    suspend fun recordBackup(partial: Boolean) = context.store.edit { it[if (partial) partialBackupKey else lastBackupKey] = System.currentTimeMillis() }
     suspend fun setWidget(value: Boolean) = context.store.edit { it[widget] = value }
     suspend fun setRedaction(value: Boolean) = context.store.edit { it[redact] = value }
     suspend fun setSecureScreen(on: Boolean) = context.store.edit { it[secureScreenKey] = on }
     suspend fun setOnboarded(on: Boolean = true) = context.store.edit { it[onboardedKey] = on }
     /** Forget every setting (used by "Wipe everything"). */
     suspend fun reset() { context.store.edit { it.clear() } }
+}
+
+/** Retry cancels a stalled collection as well as the backoff after a read error. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+internal fun <T> restartable(attempts: Flow<Long>, source: Flow<T>): Flow<T> = attempts.flatMapLatest {
+    source.retryWhen { cause, _ ->
+        if (cause !is Exception || cause is kotlinx.coroutines.CancellationException) return@retryWhen false
+        kotlinx.coroutines.delay(10_000L)
+        true
+    }
 }

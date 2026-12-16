@@ -1,6 +1,7 @@
 package vip.ringling.recon
 
 import android.content.Intent
+import androidx.compose.ui.platform.testTag
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
@@ -49,7 +50,11 @@ class MainActivity : ComponentActivity() {
             } else {
                 LockGate(locked, lockScreen = {
                     ReconTheme { LockScreen(onUnlock = ::promptUnlock) }
-                }) { ReconRoot(vm) }
+                }) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.testTag("unlocked-content")) {
+                        ReconRoot(vm)
+                    }
+                }
             }
         }
         lifecycleScope.launch {

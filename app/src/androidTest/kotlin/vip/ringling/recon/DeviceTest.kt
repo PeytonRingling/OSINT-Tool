@@ -12,6 +12,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.room.Room
@@ -74,8 +77,8 @@ class DeviceTest {
             val saved = java.util.concurrent.atomic.AtomicBoolean()
             compose.setContent {
                 val snackbar = remember { SnackbarHostState() }
-                val actions = rememberReconActions(snackbar, onBackupSaved = { saved.set(true) })
-                androidx.compose.material3.Button(onClick = { actions.saveFile("fixture.recon", payload) }) { Text("Save test") }
+                val actions = rememberReconActions(snackbar, onBackupSaved = { partial -> saved.set(!partial) })
+                androidx.compose.material3.Button(onClick = { actions.saveBackup("fixture.recon", payload, false) }) { Text("Save test") }
             }
             compose.onNodeWithText("Save test").performClick()
             compose.waitUntil(15_000L) { saved.get() }
@@ -90,6 +93,36 @@ class DeviceTest {
             instrumentation.removeMonitor(monitor)
             resolver.delete(uri, null, null)
             db.close()
+        }
+    }
+}
+
+@RunWith(AndroidJUnit4::class)
+class MainActivityLockTest {
+    @get:Rule val compose = createAndroidComposeRule<MainActivity>()
+
+    @Test fun immediateLockHidesUnlockedContentOnReturn() {
+        val policies = compose.activity.policies
+        val previous = runBlocking { policies.settings.first() }
+        try {
+            compose.waitUntil(30_000L) {
+                compose.onAllNodesWithTag("unlocked-content").fetchSemanticsNodes().isNotEmpty()
+            }
+            runBlocking {
+                policies.setLockSeconds(0)
+                policies.setAppLock(true)
+                policies.settings.first { it.appLock && it.lockSeconds == 0 }
+            }
+            compose.onNodeWithTag("unlocked-content").assertExists()
+            compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+            compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+            compose.onNodeWithText("Unlock").assertExists()
+            compose.onNodeWithTag("unlocked-content").assertDoesNotExist()
+        } finally {
+            runBlocking {
+                policies.setAppLock(previous.appLock)
+                policies.setLockSeconds(previous.lockSeconds)
+            }
         }
     }
 }

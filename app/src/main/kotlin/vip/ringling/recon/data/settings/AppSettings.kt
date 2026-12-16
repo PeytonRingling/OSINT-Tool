@@ -27,6 +27,7 @@ data class AppSettings(
     val allowLockedWidget: Boolean = false,
     val backupReminders: Boolean = false,
     val lastBackup: Long = 0L,
+    val lastPartialBackup: Long = 0L,
     val redactReports: Boolean = true,
 ) {
     /** App lock always hides the screen too, so turning off [secureScreen] alone never exposes a locked app. */
