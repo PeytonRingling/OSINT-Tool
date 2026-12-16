@@ -36,6 +36,8 @@ data class Site(
     val category: String? = null,
     /** A handle known to exist, used by tools/check_sites.py to detect drifted detection rules. Unused at runtime. */
     val known: String? = null,
+    /** Why this site's detection rule no longer works (set when the weekly site-health check finds it drifted). A disabled site is never probed. */
+    val disabled: String? = null,
 )
 
 @Serializable

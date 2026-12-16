@@ -15,8 +15,11 @@ android {
         baseline = file("lint-baseline.xml")
         warningsAsErrors = true
         abortOnError = true
+        // "A newer version is available" is news, not a defect: reported, but it never fails a build (an upstream release must not block one).
+        informational += setOf("GradleDependency", "NewerVersionAvailable", "AndroidGradlePluginVersion")
     }
-    compileSdk = 37
+    // 37.2: current Compose and Coil need the 37.1+ platform APIs (a minor SDK release: compile-time only, targetSdk is unchanged).
+    compileSdk { version = release(37) { minorApiLevel = 2 } }
 
     defaultConfig {
         applicationId = "vip.ringling.recon"
@@ -112,7 +115,6 @@ dependencies {
     implementation(libs.sqlcipher) { artifact { type = "aar" } }
     implementation(libs.zxing.core)
     ksp(libs.androidx.room.compiler)
-    implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.datastore)
     implementation(libs.androidx.exif)
     implementation(libs.androidx.work)

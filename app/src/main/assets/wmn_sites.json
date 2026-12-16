@@ -54,7 +54,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "Perfil de",
    "category": "tech",
-   "known": "edmilson"
+   "known": "edmilson",
+   "disabled": "Profile pages are rendered in the browser: the server returns the same page for any handle, so a probe can't tell (checked 2026-12-16)"
   },
   {
    "name": "AmericanThinker",
@@ -729,7 +730,7 @@
    "url": "https://{u}.donatik.ua/",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "\\\"__typename\\\":\\\"UserPageOutput\\\"",
+   "foundMsg": "Донатік</title>",
    "category": "finance",
    "absentCodes": [
     500
@@ -770,7 +771,7 @@
    "url": "https://dota2.ru/forum/search/?type=user&keywords={u}&sort_by=username",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "class=\"forum-section__item forum-section__item--first\"",
+   "foundMsg": "href=\"/forum/members/{u}.",
    "category": "gaming",
    "known": "narancha"
   },
@@ -1326,7 +1327,7 @@
    "url": "https://www.homedesign3d.net/user/{u}",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "id=\"user_content\"",
+   "foundMsg": "{u} — Home Design 3D community</title>",
    "category": "hobby",
    "known": "carlos01"
   },
@@ -1410,7 +1411,7 @@
    "url": "https://imageshack.com/user/{u}",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "s Images</title>",
+   "foundMsg": "&#039;s Photos | ImageShack</title>",
    "category": "images",
    "known": "test"
   },
@@ -1736,7 +1737,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "@toot.community) - toot.community</title>",
    "category": "social",
-   "known": "Johnny"
+   "known": "Johnny",
+   "disabled": "toot.community answers 410 Gone for every page: the instance has shut down (checked 2026-12-16)"
   },
   {
    "name": "MAX",
@@ -1817,10 +1819,10 @@
   },
   {
    "name": "MobileGTA.net",
-   "url": "https://www.mobilegta.net/en/user/{u}",
+   "url": "https://www.gtainside.com/profile/{u}",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "userpage_user",
+   "foundMsg": "&#039;s profile | GTAinside.com</title>",
    "category": "gaming",
    "known": "daniel"
   },
@@ -1894,7 +1896,7 @@
    "url": "https://mym.fans/{u}",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "class=\"page profile\"",
+   "foundMsg": " • MYM</title>",
    "category": "social",
    "known": "Unmissabl"
   },
@@ -2161,7 +2163,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "<label>Followers",
    "category": "video",
-   "known": "john"
+   "known": "john",
+   "disabled": "Periscope shut down in 2021; every profile URL answers 404 (checked 2026-12-16)"
   },
   {
    "name": "Picsart",
@@ -2181,7 +2184,8 @@
    "foundMsg": "\"posts\":",
    "category": "social",
    "profileUrl": "https://www.pillowfort.social/{u}",
-   "known": "MissMoonified"
+   "known": "MissMoonified",
+   "disabled": "Pillowfort.social has closed; every URL returns the closure notice (checked 2026-12-16)"
   },
   {
    "name": "pixelfed.social",
@@ -2929,7 +2933,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "class=\"top-profile-membership\"",
    "category": "hobby",
-   "known": "soulcraft"
+   "known": "soulcraft",
+   "disabled": "Every profile answers 202 with an empty body (bot wall), so a probe can't tell (checked 2026-12-16)"
   },
   {
    "name": "Vine",
@@ -3125,7 +3130,7 @@
    "url": "https://xakep.ru/author/{u}/",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "authorBlock-avatar",
+   "foundMsg": "{u} &#8212; Хакер</title>",
    "category": "tech",
    "known": "tr3harder"
   },

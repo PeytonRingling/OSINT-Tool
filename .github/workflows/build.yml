@@ -27,7 +27,7 @@ jobs:
 
       - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0"
+          packages: "platforms;android-37.2 build-tools;37.0.0"
 
       - uses: gradle/actions/setup-gradle@748248ddd2a24f49513d8f472f81c3a07d4d50e1 # v4.4.4
 
@@ -87,5 +87,22 @@ jobs:
           files: Recon.apk
           body: |
             Rolling build of `${{ github.sha }}` — sideload `Recon.apk`; it installs over the previous build, or use Settings → Updates in the app.
+            build: ${{ github.run_number }}
+            sha256: ${{ steps.meta.outputs.sha }}
+
+      # A permanent copy of every build under its own version tag, so older builds stay downloadable. The in-app updater keeps reading
+      # the rolling "latest" release above (it looks up the tag "latest"), so this does not change how updates are found.
+      # A manual run from a branch other than main is a test build: published as a pre-release and never marked as the repo's latest.
+      - name: Publish versioned release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          name: "Recon 0.1.${{ github.run_number }}"
+          prerelease: ${{ github.ref != 'refs/heads/main' }}
+          make_latest: ${{ github.ref == 'refs/heads/main' }}
+          files: Recon.apk
+          body: |
+            Build ${{ github.run_number }} of `${{ github.sha }}` (${{ github.ref_name }}). Sideload `Recon.apk`, or update in the app (Settings → Updates).
             build: ${{ github.run_number }}
             sha256: ${{ steps.meta.outputs.sha }}
