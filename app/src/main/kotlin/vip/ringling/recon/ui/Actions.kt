@@ -20,12 +20,12 @@ import vip.ringling.recon.ui.detail.DetailActions
 
 /** Copy / share / export plumbing shared by every screen that shows findings. */
 class ReconActions(
-    val redacted: Boolean = true,
     val detail: DetailActions,
     val exportScan: (ScanInput, List<Finding>) -> Unit,
     /** Save arbitrary bytes through the system file picker (case reports). */
     val saveFile: (String, ByteArray) -> Unit = { _, _ -> },
     val shareText: (String, String) -> Unit = { _, _ -> },
+    val redacted: Boolean = true,
 )
 
 /** Keep file contents in activity memory only. LockGate removes the composable while the picker is open. */
