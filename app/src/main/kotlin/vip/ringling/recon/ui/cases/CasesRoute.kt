@@ -78,6 +78,7 @@ fun CaseDetailRoute(
     CaseDetailScreen(
         c, st.tab,
         CaseDetailActions(
+            redacted = actions.redacted,
             onBack = onBack, onTab = { t -> if (t == CaseTab.CHANGES && !wide) onChanges(vm.caseId) else vm.setTab(t) }, onOpenTarget = onOpenScan, onAddTarget = { dialog = "add" },
             onRemoveTarget = vm::removeTarget,
             onRunPivot = { p ->
@@ -88,7 +89,7 @@ fun CaseDetailRoute(
             onSaveMarkdown = { actions.saveFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
             onSavePdf = { actions.saveFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover())) },
             onShare = { actions.shareText("Recon case report", report()) },
-            onSaveEvidence = { if (actions.redacted) actions.saveFile("recon-summary.md", report().toByteArray()) else scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
+            onSaveEvidence = { if (!actions.redacted) scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
             onRescan = { onRescan(c.file.targets.map { ScanInput(it.value, it.type) }) },
             onTags = { dialog = "tags" },
             onExpand = {

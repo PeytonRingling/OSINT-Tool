@@ -35,8 +35,12 @@ class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
 
     suspend fun create(name: String, first: CaseTarget? = null, now: Long = System.currentTimeMillis()): String {
         val id = UUID.randomUUID().toString()
-        dao.upsertCase(CaseFileEntity(id, name.trim().ifEmpty { "Untitled case" }, now))
-        first?.let { addTarget(id, it.type, it.value, now) }
+        // Pin multi-step writes to the same storage even if the session ends during suspension.
+        val destination = dao
+        destination.upsertCase(CaseFileEntity(id, name.trim().ifEmpty { "Untitled case" }, now))
+        first?.takeUnless { it.type == InputType.IMAGE }?.let {
+            destination.addTarget(CaseTargetEntity(id, it.type.name, it.value.trim(), now))
+        }
         return id
     }
 
@@ -52,7 +56,12 @@ class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
     suspend fun setTags(id: String, tags: List<String>) = dao.setTags(id, normalizeTags(tags).joinToString(","))
 
     suspend fun rename(id: String, name: String) { if (name.isNotBlank()) dao.rename(id, name.trim()) }
-    suspend fun delete(id: String) { dao.deleteTargets(id); dao.deleteNotes(id); dao.deleteCase(id) }
+    suspend fun delete(id: String) {
+        val destination = dao
+        destination.deleteTargets(id)
+        destination.deleteNotes(id)
+        destination.deleteCase(id)
+    }
 
     companion object {
         fun normalizeTags(raw: List<String>): List<String> = raw.flatMap { it.split(',') }.map { it.trim().lowercase().take(24) }.filter { it.isNotEmpty() }.distinct().take(8)
