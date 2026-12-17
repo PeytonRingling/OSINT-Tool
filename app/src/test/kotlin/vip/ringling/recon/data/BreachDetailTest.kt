@@ -150,6 +150,6 @@ class LeakCheckV2Test {
 
     @Test fun redactTruncatesArraysAndMasksStrings() {
         val shape = client.redact(Json.parseToJsonElement("""{"a":"secret","n":5,"l":[{"k":"v"},{"k":"v"},{"k":"v"},{"k":"v"}]}""")).toString()
-        assertTrue("secret" !in shape && "<text, 6 chars>" in shape && "\"n\":5" in shape && "2 more" in shape, shape)
+        assertTrue("secret" !in shape && "<text, 6 chars>" in shape && "\"n\":\"<number>\"" in shape && "2 more" in shape, shape)
     }
 }

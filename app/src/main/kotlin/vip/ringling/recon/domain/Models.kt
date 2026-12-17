@@ -67,6 +67,14 @@ data class Fact(val label: String, val value: String)
 @Serializable
 data class PaidAction(val id: String, val label: String, val cost: String, val explanation: String)
 
+/** One leak LeakCheck found the query in. [fields] are the data types in THAT leak (keyed API only). */
+@Serializable
+data class LeakDetail(
+    val name: String, val date: String?, val fields: List<String>,
+    val unverified: Boolean = false, val compilation: Boolean = false, val passwordless: Boolean = false,
+    val queryMatched: Boolean = false,
+)
+
 /** Normalized result emitted by every source. Optional fields let any module attach a photo, a place or labels. */
 @Serializable
 data class Finding(
@@ -90,6 +98,7 @@ data class Finding(
     val paid: PaidAction? = null,
     /** Registry address searches: distance from the searched address in metres (computed from the registry's own coordinates). */
     val fromSearchMeters: Double? = null,
+    val leaks: List<LeakDetail> = emptyList(),
 )
 
 data class ScanInput(val raw: String, val type: InputType)

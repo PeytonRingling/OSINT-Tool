@@ -20,13 +20,9 @@ import vip.ringling.recon.domain.Fact
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.ModuleId
+import vip.ringling.recon.domain.LeakDetail
+import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.Severity
-
-/** One leak LeakCheck found the query in. [fields] are the data types in THAT leak (keyed API only). */
-data class LeakDetail(
-    val name: String, val date: String?, val fields: List<String>,
-    val unverified: Boolean = false, val compilation: Boolean = false, val passwordless: Boolean = false,
-)
 
 /** Normalized across the keyed v2 API and the keyless public endpoint. */
 data class LeakCheckResult(
@@ -61,7 +57,7 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
             val q = URLEncoder.encode(query, "UTF-8")
             val kind = when (type) { InputType.EMAIL -> "email"; InputType.PHONE -> "phone"; else -> "username" }
             val req = Request.Builder().url("$apiUrl/query/$q?type=$kind").header("X-API-Key", apiKey).header("Accept", "application/json").build()
-            parseV2(fetch(req)).also { r -> r.quota?.let { vip.ringling.recon.data.net.QuotaMeter.shared.reportRemaining(vip.ringling.recon.data.net.Metered.LEAKCHECK, it) } }
+            parseV2(fetch(req), ScanInput(query, type)).also { r -> r.quota?.let { vip.ringling.recon.data.net.QuotaMeter.shared.reportRemaining(vip.ringling.recon.data.net.Metered.LEAKCHECK, it) } }
         } else {
             // The public endpoint auto-detects the type; it rejects "+" so phones go digits-only.
             val q = URLEncoder.encode(if (type == InputType.PHONE) query.filter(Char::isDigit) else query, "UTF-8")
@@ -89,20 +85,30 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
     /**
      * Tolerant parse of the keyed v2 response (shape from LeakCheck's docs; not verifiable without a key, so every
      * field is optional): {success, quota, found, result:[{source:{name,breach_date,unverified,…}, fields:[…], <values>}]}.
-     * Only source names, dates, flags and FIELD NAMES are read. The leaked values themselves are never extracted.
+     * Keep source metadata and field names. An identifier match is recorded as a boolean.
      */
-    internal fun parseV2(body: String): LeakCheckResult {
+    internal fun parseV2(body: String, input: ScanInput? = null): LeakCheckResult {
         val root = (try { Json.parseToJsonElement(body) } catch (e: Exception) { throw HttpException(502, "LeakCheck sent something that isn't JSON") }) as? JsonObject
             ?: throw HttpException(502, "LeakCheck sent an unexpected response")
         if (root["success"]?.jsonPrimitive?.booleanOrNull != true) return emptyOrThrow(root["error"]?.jsonPrimitive?.contentOrNull)
         val entries = (root["result"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }
-        class Acc(var date: String?, val fields: LinkedHashSet<String> = linkedSetOf(), var unverified: Boolean = false, var compilation: Boolean = false, var passwordless: Boolean = false)
-        val byName = linkedMapOf<String, Acc>()
+        class Acc(var matched: Boolean = false, val fields: LinkedHashSet<String> = linkedSetOf(), var unverified: Boolean = false, var compilation: Boolean = false, var passwordless: Boolean = false)
+        val byName = linkedMapOf<Pair<String, String?>, Acc>()
         entries.forEach { e ->
             val src = e["source"]
             val srcObj = src as? JsonObject
             val name = srcObj?.get("name")?.jsonPrimitive?.contentOrNull ?: (src as? JsonPrimitive)?.contentOrNull ?: "Unknown source"
-            val acc = byName.getOrPut(name) { Acc(srcObj?.get("breach_date")?.jsonPrimitive?.contentOrNull ?: srcObj?.get("date")?.jsonPrimitive?.contentOrNull) }
+            val date = srcObj?.get("breach_date")?.jsonPrimitive?.contentOrNull ?: srcObj?.get("date")?.jsonPrimitive?.contentOrNull
+            val acc = byName.getOrPut(name to date) { Acc() }
+            val key = when (input?.type) {
+                InputType.EMAIL -> "email"
+                InputType.USERNAME -> "username"
+                InputType.PHONE -> "phone"
+                else -> null
+            }
+            if (key != null && input != null && input.raw.isNotBlank() &&
+                (e[key] as? JsonPrimitive)?.contentOrNull.equals(input.raw.trim(), true)
+            ) acc.matched = true
             val listed = (e["fields"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
             // If the API omits "fields", fall back to which keys carry a value — names only, never the values.
             acc.fields += listed ?: e.filter { (k, v) -> k != "source" && k != "fields" && v !is JsonNull }.keys
@@ -112,7 +118,7 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
                 acc.passwordless = acc.passwordless || truthy(srcObj["passwordless"])
             }
         }
-        val leaks = byName.map { (n, a) -> LeakDetail(n, a.date, a.fields.toList(), a.unverified, a.compilation, a.passwordless) }
+        val leaks = byName.map { (n, a) -> LeakDetail(n.first, n.second, a.fields.toList(), a.unverified, a.compilation, a.passwordless, a.matched) }
         return LeakCheckResult(
             found = root["found"]?.jsonPrimitive?.intOrNull ?: entries.size,
             sources = leaks.map { LeakSource(it.name, it.date) },
@@ -126,12 +132,16 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
 
     private fun truthy(e: JsonElement?): Boolean = (e as? JsonPrimitive)?.let { it.booleanOrNull == true || it.intOrNull == 1 || it.contentOrNull == "1" } == true
 
-    /** Keys, numbers and booleans stay; every string becomes a length placeholder; arrays are cut to two samples. */
+    /** Keep the response structure for diagnostics, including at most two samples per array. */
     internal fun redact(e: JsonElement): JsonElement = when (e) {
         is JsonObject -> JsonObject(e.mapValues { (_, v) -> redact(v) })
         is JsonArray -> JsonArray(e.take(2).map { redact(it) } + if (e.size > 2) listOf(JsonPrimitive("… ${e.size - 2} more")) else emptyList())
-        is JsonPrimitive -> if (e.isString) JsonPrimitive("<text, ${e.content.length} chars>") else e
         JsonNull -> e
+        is JsonPrimitive -> when {
+            e.isString -> JsonPrimitive("<text, ${e.content.length} chars>")
+            e.booleanOrNull != null -> e
+            else -> JsonPrimitive("<number>")
+        }
     }
 
     internal fun parsePublic(body: String): LeakCheckResult {
@@ -142,7 +152,7 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
 }
 
 object LeakCheckMapper {
-    private val credentialFields = setOf("password", "hash", "pass", "passhash", "salt")
+    private val credentialFields = setOf("password", "hash", "pass", "passhash", "password_hash", "passwordhash", "hashed_password")
     private fun isCred(f: String) = f.lowercase() in credentialFields
 
     fun finding(r: LeakCheckResult): Finding {
@@ -183,6 +193,7 @@ object LeakCheckMapper {
                 })
             },
             tags = fields,
+            leaks = leaks,
             hotTags = r.fields.filter(::isCred).map { it.replace('_', ' ') }.toSet(),
             facts = buildList {
                 add(Fact("Records found", r.found.toString()))
