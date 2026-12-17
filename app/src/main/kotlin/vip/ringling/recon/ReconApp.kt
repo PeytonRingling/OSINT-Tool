@@ -57,6 +57,7 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
                     OkHttpClient.Builder()
                         .proxySelector(ProxyState.selector)
                         .addInterceptor(StreetTiles())
+                        .addInterceptor(vip.ringling.recon.data.net.SourceHealth)
                         .build()
                 }),
             )

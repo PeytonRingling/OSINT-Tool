@@ -20,12 +20,16 @@ class ScanRunner @Inject constructor(private val sources: Set<@JvmSuppressWildca
         targets.forEach { send(ScanEvent.Started(it.id)) }
         targets.forEach { source ->
             launch {
+                val started = System.currentTimeMillis()
+                val health = vip.ringling.recon.data.net.SourceHealth
                 try {
                     source.run(input).collect { send(ScanEvent.Found(it)) }
+                    health.record(source.id.label, "Completed", started)
                     send(ScanEvent.Finished(source.id))
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    health.record(source.id.label, "Failed · check source availability and settings", started, true)
                     send(ScanEvent.Failed(source.id, e.message ?: e.javaClass.simpleName))
                 }
             }

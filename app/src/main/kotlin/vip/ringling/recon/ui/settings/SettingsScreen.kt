@@ -296,6 +296,7 @@ private fun DisplaySection(state: SettingsUiState, a: SettingsActions) {
 private fun SourcesSection(a: SettingsActions) {
     val sig = ReconTheme.signal
     SysSection("Sources") {
+        HealthPanel()
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Username sites", color = sig.text, style = MaterialTheme.typography.titleSmall)

@@ -19,6 +19,7 @@ fun buildHttpClient(meter: QuotaMeter = QuotaMeter.shared): OkHttpClient = OkHtt
     .followRedirects(true)
     .proxySelector(ProxyState.selector)
     // Deliberately no logging interceptor: request headers carry API keys. The quota meter keeps only counts and status codes.
+    .addInterceptor(SourceHealth)
     .addInterceptor(QuotaInterceptor(meter))
     .build()
 
