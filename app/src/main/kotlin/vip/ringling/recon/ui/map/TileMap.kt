@@ -182,17 +182,30 @@ fun TileMap(
             ))) else null
             val context = LocalContext.current
             val imagesOn = LocalImagesEnabled.current
+            var failed by remember(satellite, z0, xs, ys) { mutableStateOf(false) }
             for (tx in xs) for (ty in ys) {
                 val left = (tx * tilePx - cx + wPx / 2).roundToInt()
                 val top = (ty * tilePx - cy + hPx / 2).roundToInt()
                 if (imagesOn) {
-                    AsyncImage(
-                        model = ImageRequest.Builder(context).data(if (satellite) "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z0/$ty/$tx" else "https://tile.openstreetmap.org/$z0/$tx/$ty.png").diskCachePolicy(CachePolicy.DISABLED).build(),
-                        contentDescription = null, contentScale = ContentScale.FillBounds, colorFilter = filter,
-                        modifier = Modifier.offset(left, top).size(with(density) { (tilePx.roundToInt() + 1).toDp() }),
-                    )
+                    val url = if (satellite) "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/$z0/$ty/$tx"
+                        else "https://${vip.ringling.recon.data.net.STREET_HOST}/$z0/$tx/$ty.png"
+                    androidx.compose.runtime.key(url) {
+                        AsyncImage(
+                            model = remember(context, url) {
+                                ImageRequest.Builder(context).data(url).diskCachePolicy(CachePolicy.DISABLED)
+                                    .memoryCachePolicy(if (satellite) CachePolicy.ENABLED else CachePolicy.DISABLED).build()
+                            },
+                            onError = { failed = true },
+                            contentDescription = null, contentScale = ContentScale.FillBounds, colorFilter = filter,
+                            modifier = Modifier.offset(left, top).size(with(density) { (tilePx.roundToInt() + 1).toDp() }),
+                        )
+                    }
                 }
             }
+            if (failed) Text(if (satellite) "Imagery unavailable" else "Street tiles unavailable",
+                color = cs.onSurface, style = MaterialTheme.typography.labelSmall,
+                modifier = Modifier.align(Alignment.TopStart).padding(controlsPadding).padding(6.dp)
+                    .background(cs.surface, MaterialTheme.shapes.small).padding(6.dp))
             // Faint grid so the map reads as a map while tiles load (and in offline screenshots).
             Canvas(Modifier.fillMaxSize()) {
                 if (!imagesOn) {
@@ -245,24 +258,25 @@ fun TileMap(
             if (registryMarkers) RegistryMarkers(pins, selectedId, onPinClick) { screen(it.geo) }
         }
         val btn = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surface.copy(alpha = 0.88f), contentColor = cs.onSurface)
-        Row(Modifier.align(Alignment.TopEnd).padding(controlsPadding).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            IconButton(onClick = { layer.onChange(!satellite) }, colors = btn, modifier = Modifier.size(48.dp)) {
-                Icon(if (satellite) Icons.Rounded.Map else Icons.Rounded.Satellite, if (satellite) "Switch to street map" else "Switch to satellite")
+        // Lay out the touch targets together. Independent top/center anchors overlap with insets.
+        Column(Modifier.align(Alignment.TopEnd).padding(controlsPadding).padding(6.dp),
+            horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                onExpand?.let { IconButton(onClick = it, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Fullscreen, "Expand map to full screen") } }
+                onClose?.let { IconButton(onClick = it, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.FullscreenExit, "Close full screen map") } }
+                IconButton(onClick = { layer.onChange(!satellite) }, colors = btn, modifier = Modifier.size(48.dp)) {
+                    Icon(if (satellite) Icons.Rounded.Map else Icons.Rounded.Satellite, if (satellite) "Switch to street map" else "Switch to satellite")
+                }
             }
-            onExpand?.let { IconButton(onClick = it, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Fullscreen, "Expand map to full screen") } }
-            onClose?.let { IconButton(onClick = it, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.FullscreenExit, "Close full screen map") } }
-        }
-        Column(Modifier.align(Alignment.CenterEnd).padding(end = controlsPadding.calculateRightPadding(androidx.compose.ui.unit.LayoutDirection.Ltr)).padding(6.dp)) {
             IconButton(onClick = { zoomAround(zoom + 1) }, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Add, "Zoom in") }
             IconButton(onClick = { zoomAround(zoom - 1) }, colors = btn, modifier = Modifier.size(48.dp)) { Icon(Icons.Rounded.Remove, "Zoom out") }
+            IconButton(onClick = { userMoved = false; fitAll() }, colors = btn, modifier = Modifier.size(48.dp)) {
+                Icon(Icons.Rounded.CenterFocusStrong, "Fit all")
+            }
         }
-        IconButton(
-            onClick = { userMoved = false; fitAll() },
-            colors = btn, modifier = Modifier.align(Alignment.BottomEnd).padding(controlsPadding).padding(6.dp).size(48.dp),
-        ) { Icon(Icons.Rounded.CenterFocusStrong, "Fit all") }
         Text(
             if (satellite) "Imagery © Esri, Vantor, Earthstar Geographics" else "© OpenStreetMap contributors", style = MaterialTheme.typography.labelSmall, color = cs.onSurface,
-            modifier = Modifier.align(Alignment.BottomStart).padding(controlsPadding).padding(6.dp).background(cs.surface.copy(alpha = 0.75f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp),
+            modifier = Modifier.align(Alignment.BottomStart).padding(controlsPadding).padding(start = 6.dp, end = 62.dp, bottom = 6.dp).background(cs.surface.copy(alpha = 0.75f), MaterialTheme.shapes.extraSmall).padding(horizontal = 6.dp, vertical = 2.dp),
         )
     }
 }

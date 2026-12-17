@@ -364,7 +364,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
                 GlassButton(Icons.Rounded.BookmarkAdd, "Pin to case", actions.onPin)
             }
             if (!split) visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
-                RecordPreview(r, me, onOpen = { actions.onOpenFinding(r) }, onClose = actions.onClearSelection, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 72.dp, bottom = 12.dp))
+                RecordPreview(r, me, onOpen = { actions.onOpenFinding(r) }, onClose = actions.onClearSelection, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 72.dp, bottom = 44.dp))
             }
         }
     }

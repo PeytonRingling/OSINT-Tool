@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
@@ -232,6 +234,25 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         rule.onNodeWithText("request a review", substring = true).assertExists()
         rule.onNodeWithText("Hide guidance").performClick()
         rule.onNodeWithText("request a review", substring = true).assertDoesNotExist()
+    }
+
+    @Test fun area_layer_touch_targets_with_system_insets() {
+        val satellite = androidx.compose.runtime.mutableStateOf(false)
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                CompositionLocalProvider(LocalImagesEnabled provides false,
+                    LocalMapLayer provides MapLayerState(satellite.value) { satellite.value = it }) {
+                    AreaScreen(ResultsUiState(input = zip, registryAck = true, findings = zipDone.findings),
+                        ResultsActions(), contentPadding = PaddingValues(top = 48.dp), split = device.expanded)
+                }
+            }
+        }
+        val layer = rule.onNodeWithContentDescription("Switch to satellite")
+        val zoom = rule.onNodeWithContentDescription("Zoom in")
+        check(layer.fetchSemanticsNode().boundsInRoot.bottom <= zoom.fetchSemanticsNode().boundsInRoot.top)
+        layer.performTouchInput { click() }
+        rule.onNodeWithContentDescription("Switch to street map").performTouchInput { click() }
+        layer.assertExists()
     }
 
     @Test fun area_group_legend_and_list() {
