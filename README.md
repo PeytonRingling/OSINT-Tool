@@ -10,15 +10,27 @@ phone, IP/network, crypto wallets, GitHub, photo metadata, people (open sources)
 
 Screenshots (phone and Pixel Fold unfolded, dark and light) are in `docs/screenshots/`.
 
+## Source health and link safety
+
+Open **System → Sources → Source health & activity** for the latest result, elapsed time, and session totals. The dashboard observes module runs and HTTP activity from the shared clients. A completed module can contain partial findings. HTTP errors can include expected missing resources. Green checks in CI cannot guarantee that a provider is reachable from your phone. Counts stay in memory and include no queries, destination names entered by users, response bodies or credentials. Clear the activity panel to reset it.
+
+In **Lab → QR**, inspecting a link previews its host locally. **Check domain only** uses external domain services. **Follow link** contacts the destination. The Wayback option in Evidence Studio opens the external archive in a browser or follows the app's Tor/copy preference. Only submit public URLs. Query strings, private hosts and links to the Idaho registry are rejected by the archive shortcut.
+
 ## Organizing cases
 
 On **Cases**, select **Customize** to sort by recent activity, case name or review count. Choose whether to display target totals and the watchlist. Hiding the watchlist leaves scheduled checks running. Use **Review** or **Unscanned** alongside search to narrow the list.
+
+In **Cases → Customize**, enable compact cards or shortcuts for creating cases, adding watches and reviewing changes. On wide screens drag the divider between the list and case details. For automatic locking use **System → Privacy & network**. Encrypted app backups and per-case notebook backups remain separate.
 
 ### Private notebook
 
 Inside a case, open **Notes → Private notebook**. Record a source or citation, add the evidence and context, and mark it **Unverified**, **Supported** or **Disputed**. These manual assessments belong to individual entries. They never change a scan's risk score. Search entries by source or text and combine the search with a rating filter.
 
-Notebook entries require the encrypted database and a regular session. They stay separate from ordinary notes and are excluded from reports, evidence ZIPs and regular app backups. Deleting a case, clearing app data or uninstalling the app permanently removes its notebook. Ordinary notes remain part of full reports and backups.
+Notebook entries require the encrypted database and a regular session. They stay separate from ordinary notes and are excluded from ordinary reports, evidence ZIPs and regular app backups. Deleting a case, clearing app data or uninstalling the app permanently removes its notebook. Ordinary notes remain part of full reports and backups.
+
+**Review & compare** lets you select one entry to explore related entries or two to compare side by side. Select a connection to compare it. Matches reflect shared labels, citations or recorded hashes. They are not independent corroboration. Prefix words with `#` for tags or `/` for folder labels, such as `#meeting /minutes`. Bookmark adds `#star`. Make task adds `[ ]` and completed tasks start with `[x]`. These markers are part of the encrypted text and travel with its backup. Oldest first displays an entry timeline by original capture time.
+
+**Review selected PDF** is an explicit exception to private export exclusion. It produces a separate **unencrypted** document with the selected source labels, ratings, timestamps and text. Review the preview and remove sensitive content before saving. Suggested masks are heuristics for some contact and ID formats. They can miss secrets, names, addresses and other sensitive details.
 
 ### Evidence Studio
 
@@ -29,13 +41,19 @@ Go to **Cases → select a case → Notes → Private notebook → Evidence Stud
 - **Extract text** runs [English OCR](docs/ocr/README.md) locally on the masked page. Check the draft, enter a useful source label and save it to search later in the notebook. Each saved entry holds an excerpt and a PNG hash. The image itself is only exported if you choose to save a PNG.
 - **Back up notebook** writes a separate password-encrypted file for this case. Keep the passphrase safe. To move entries to another phone, open the destination case and use **Restore notebook**. Confirm the entry count before merging. Exact duplicates are skipped. The file limit is 16 MiB. Regular app backups still exclude private notebooks.
 
+A file citation records the exact original SHA-256, separate from the SHA-256 of a rendered PNG. Paste a trusted digest to compare. Matching file hashes identify exact repeats among saved notebook entries in this case. Re-encoded images can have different hashes. A software tag is an editing clue, not proof of manipulation. Search uses saved OCR text from individual pages. Original files are not indexed in the background.
+
+### Registry
+
+**Map legend** includes independent brightness adjustments for street and satellite. Expand individual rows to read details inline. A record's detail page also offers verification and correction guidance.
+
 Registry results now distinguish partial coverage from a confirmed empty result, show when the registry responded, and separate mapped, unmapped and approximate locations. Response time does not establish when the underlying records were updated. Registry findings remain live-only.
 
 After acknowledging the legal notice, choose **Verify with Idaho** to repeat the lookup on the official state site. The link contains no search details. **Spot an error?** explains where to report a discrepancy. Times use your device’s local time zone.
 
 **Map legend → Pin display** saves your preferred registry view. **Smart spread** starts with individual pins. Tap an overlap to spread nearby pins, then tap a pin to select it. Thin lines connect pins to their original map positions. Large sets open a list. **Classic** keeps every pin fixed. **Grouped** shows numbered clusters. Pins that overlap at one zoom level can represent different addresses.
 
-Use the full-screen icon beside the map layer switch to expand the map. Tap **Results** to show or hide the list. Tap a row to select it, or use its arrow for details. On phones, **Expand list** gives the regular results view more space. Unfolded screens keep the list beside the map.
+Use the full-screen icon in the registry header to expand the map. Tap **Results** to show or hide the list. Tap a row to select it, or use its arrow for details. On phones, **Expand list** gives the regular results view more space. Unfolded screens keep the list beside the map.
 
 The top map control switches between OpenStreetMap streets and Esri satellite imagery. The choice applies across maps. If the background fails to load, the registry list and pins still work. Street requests identify Recon and its version, and the tile provider can see the viewed area. Recon keeps up to 12 MiB of street tile data in memory, observes HTTP expiry and revalidates stale tiles when possible. Closing the app process clears this cache. Registry photos stay separate.
 
