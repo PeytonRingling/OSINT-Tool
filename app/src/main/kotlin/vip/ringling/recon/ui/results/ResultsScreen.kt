@@ -342,6 +342,8 @@ fun FindingsList(state: ResultsUiState, actions: ResultsActions, modifier: Modif
 fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), mapHeight: androidx.compose.ui.unit.Dp = 340.dp, split: Boolean = false) {
     val sig = ReconTheme.signal
     val me = LocalUserLocation.current
+    val zip = state.input?.takeIf { it.type == vip.ringling.recon.domain.InputType.ZIP }?.raw
+    val camera = vip.ringling.recon.domain.MapMemory.camera("area:${zip.orEmpty()}")
     val records = state.findings.filter { it.isRegistryRecord }
     val visibleRecords = if (state.registryAck) records else emptyList()
     val located = visibleRecords.filter { it.geo != null }
@@ -360,7 +362,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
     if (legend) vip.ringling.recon.ui.map.RegistryLegend { legend = false }
     var fullMap by rememberSaveable(state.input?.raw) { mutableStateOf(false) }
     if (fullMap && state.registryAck) {
-        vip.ringling.recon.ui.map.FullscreenMap(visibleRecords, me, state.selectedId,
+        vip.ringling.recon.ui.map.FullscreenMap(visibleRecords, me, state.selectedId, camera = camera, zip = zip,
             onDismiss = { fullMap = false }, onOpen = { fullMap = false; actions.onOpenFinding(it) })
         return
     }
@@ -370,7 +372,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
                 registryMarkers = true, pins = located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) },
                 me = me, selectedId = state.selectedId, onPinClick = { p -> located.firstOrNull { it.id == p.id }?.let(actions.onSelect) },
                 modifier = Modifier.fillMaxSize(), clipShape = androidx.compose.ui.graphics.RectangleShape,
-                camera = vip.ringling.recon.domain.MapMemory.camera("area"), ringCenter = rings?.first, ringMeters = rings?.second.orEmpty(),
+                camera = camera, zip = zip, ringCenter = rings?.first, ringMeters = rings?.second.orEmpty(),
                 oneFingerPan = true, controlsPadding = PaddingValues(top = 72.dp + contentPadding.calculateTopPadding()),
             )
             Row(Modifier.padding(top = contentPadding.calculateTopPadding() + 8.dp, start = 16.dp, end = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {

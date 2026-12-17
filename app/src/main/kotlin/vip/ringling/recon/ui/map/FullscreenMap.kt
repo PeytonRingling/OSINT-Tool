@@ -13,6 +13,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.GeoPoint
+import vip.ringling.recon.domain.MapCamera
 import vip.ringling.recon.domain.pinSeverity
 import vip.ringling.recon.ui.results.RegistryRow
 import vip.ringling.recon.ui.signal.SignalButton
@@ -26,9 +27,11 @@ fun FullscreenMap(
     initialSelectedId: String?,
     onDismiss: () -> Unit,
     onOpen: (Finding) -> Unit,
+    camera: MapCamera? = null,
+    zip: String? = null,
 ) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        FullscreenMapContent(findings, me, initialSelectedId, onDismiss, onOpen)
+        FullscreenMapContent(findings, me, initialSelectedId, onDismiss, onOpen, camera, zip)
     }
 }
 
@@ -39,6 +42,8 @@ fun FullscreenMapContent(
     initialSelectedId: String?,
     onDismiss: () -> Unit,
     onOpen: (Finding) -> Unit,
+    camera: MapCamera? = null,
+    zip: String? = null,
 ) {
     val located = findings.filter { it.geo != null }
     var selectedId by rememberSaveable { mutableStateOf(initialSelectedId) }
@@ -52,7 +57,7 @@ fun FullscreenMapContent(
             pins = located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) },
             me = me, selectedId = selectedId, registryMarkers = true,
             onPinClick = { selectedId = it.id; expanded = false },
-            camera = vip.ringling.recon.domain.MapMemory.camera("area"),
+            camera = camera, zip = zip,
             modifier = Modifier.weight(1f).fillMaxWidth(), onClose = onDismiss, oneFingerPan = true,
             clipShape = androidx.compose.ui.graphics.RectangleShape,
         )

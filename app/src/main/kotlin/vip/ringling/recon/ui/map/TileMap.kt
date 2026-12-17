@@ -103,6 +103,7 @@ fun TileMap(
     oneFingerPan: Boolean = false,
     /** When given, the camera is restored from it and written back, so the view survives navigation. */
     camera: vip.ringling.recon.domain.MapCamera? = null,
+    zip: String? = null,
     /** Scan-radius rings (metres) drawn around [ringCenter], e.g. the middle of a ZIP's records. */
     ringCenter: GeoPoint? = null,
     ringMeters: List<Double> = emptyList(),
@@ -119,26 +120,32 @@ fun TileMap(
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }.toDouble()
         val hPx = with(density) { maxHeight.toPx() }.toDouble()
-        val fitPoints = remember(pins, me) { pins.map { it.geo } + listOfNotNull(me) }
-        val key = remember(fitPoints) { fitPoints.toSet() }
+        // A distant GPS fix must never pull a ZIP search away from its results.
+        val fitPoints = remember(pins, me, zip) { pins.map { it.geo } + listOfNotNull(me.takeIf { zip == null }) }
         // Fit into a viewport inset on every side so pins never sit under the zoom buttons or the attribution.
         val insetX = with(density) { 72.dp.toPx() }.toDouble(); val insetY = with(density) { 44.dp.toPx() }.toDouble()
         val fitW = (wPx - 2 * insetX).coerceAtLeast(80.0); val fitH = (hPx - 2 * insetY).coerceAtLeast(80.0)
-        val fallback = listOf(GeoPoint(43.6, -116.2))
-        val first = remember { Geo.fit(fitPoints.ifEmpty { fallback }, fitW, fitH) }
-        val restored = camera?.takeIf { it.saved }
-        var zoom by remember { mutableDoubleStateOf(restored?.zoom ?: first.second) }
-        var cx by remember { mutableDoubleStateOf(restored?.cx ?: Geo.worldX(first.first.lng, first.second)) }
-        var cy by remember { mutableDoubleStateOf(restored?.cy ?: Geo.worldY(first.first.lat, first.second)) }
+        val target = remember(fitPoints, zip, fitW, fitH) {
+            when {
+                fitPoints.isNotEmpty() -> Geo.fit(fitPoints, fitW, fitH)
+                zip != null -> vip.ringling.recon.domain.idahoZipCenter(zip)?.let { it to 11.0 }
+                    ?: (GeoPoint(44.4, -114.5) to 6.0)
+                else -> GeoPoint(43.6, -116.2) to 15.0
+            }
+        }
+        val restored = camera?.takeIf { it.saved && it.userMoved }
+        var zoom by remember(camera, zip) { mutableDoubleStateOf(restored?.zoom ?: target.second) }
+        var cx by remember(camera, zip) { mutableDoubleStateOf(restored?.cx ?: Geo.worldX(target.first.lng, target.second)) }
+        var cy by remember(camera, zip) { mutableDoubleStateOf(restored?.cy ?: Geo.worldY(target.first.lat, target.second)) }
         // Once the user pans or zooms, new results streaming in must NOT yank the camera back.
-        var userMoved by remember { mutableStateOf(restored?.userMoved ?: false) }
+        var userMoved by remember(camera, zip) { mutableStateOf(restored != null) }
         androidx.compose.runtime.SideEffect { camera?.let { it.zoom = zoom; it.cx = cx; it.cy = cy; it.userMoved = userMoved } }
 
         fun fitAll() {
-            val (c, z) = Geo.fit(fitPoints.ifEmpty { fallback }, fitW, fitH)
+            val (c, z) = target
             zoom = z; cx = Geo.worldX(c.lng, z); cy = Geo.worldY(c.lat, z)
         }
-        androidx.compose.runtime.LaunchedEffect(key, fitW, fitH) { if (!userMoved) fitAll() }
+        androidx.compose.runtime.LaunchedEffect(camera, zip, target) { if (!userMoved) fitAll() }
 
         /** Zoom keeping the point under ([fx],[fy]) — the fingers or the tapped spot — fixed on screen. */
         fun zoomAround(newZoom: Double, fx: Double = wPx / 2, fy: Double = hPx / 2) {
@@ -150,7 +157,7 @@ fun TileMap(
         }
 
         Box(
-            Modifier.fillMaxSize().pointerInput(oneFingerPan, wPx, hPx) {
+            Modifier.fillMaxSize().pointerInput(camera, zip, oneFingerPan, wPx, hPx) {
                 // A map inside a scrolling page only claims two-finger gestures, so one finger still scrolls the page.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -171,7 +178,7 @@ fun TileMap(
                         }
                     } while (event.changes.any { it.pressed })
                 }
-            }.pointerInput(wPx, hPx) {
+            }.pointerInput(camera, zip, wPx, hPx) {
                 detectTapGestures(onDoubleTap = { zoomAround(zoom + 1, it.x.toDouble(), it.y.toDouble()) })
             }.semantics { contentDescription = "Map showing ${pins.size} locations" },
         ) {
