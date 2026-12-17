@@ -148,6 +148,11 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
     val exposed = scored.count { it.severity == Severity.EXPOSED }; val info = scored.count { it.severity == Severity.INFO }
     val nodes = Exposure.nodes(state.findings, state.statuses.keys)
     val events = Exposure.timeline(state.findings)
+    val report = androidx.compose.runtime.remember(state.findings, state.previous) {
+        vip.ringling.recon.domain.BreachReports.build(state.findings, state.previous?.findings)
+    }
+    var intelligence by androidx.compose.runtime.saveable.rememberSaveable(input) { androidx.compose.runtime.mutableStateOf(false) }
+    if (intelligence && input != null) BreachDialog(report, input, state, actions) { intelligence = false }
     val steps = Exposure.fixFirst(state.findings)
     val tone = riskTone(score)
     val leadGraph = androidx.compose.runtime.remember(state.findings, input?.raw) { EntityGraph.build(input?.raw.orEmpty(), state.findings) }
@@ -198,6 +203,13 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                 BracketPanel(Modifier.fillMaxWidth().height(262.dp)) {
                     OrbitGraph(input?.type?.icon() ?: ModuleId.BREACH.icon(), input?.raw.orEmpty(), nodes, Modifier.fillMaxSize(), onNode = { sheet = SheetFor.Module(it.module, it.label) }, scanning = state.running)
                     if (showFindingsButton) SignalButton("${state.findings.count { it.module != ModuleId.DORKS && it.scorable }} findings ›", actions.onShowFindings, Modifier.align(Alignment.BottomEnd).padding(10.dp), mono = true)
+                }
+            }
+            if (report.events.isNotEmpty() && input != null) item(key = "intelligence") {
+                Column {
+                    SignalButton("Exposure intelligence · ${report.events.size} ›", { intelligence = true }, Modifier.fillMaxWidth(), filled = true)
+                    if (report.changes > 0) Text("Changes since last scan · ${report.changes} new or updated",
+                        Modifier.padding(top = 6.dp), color = sig.alertText, style = MaterialTheme.typography.bodyMedium)
                 }
             }
             if (leadGraph.entityCount > 0) item(key = "leads") {

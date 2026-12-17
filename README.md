@@ -10,6 +10,14 @@ phone, IP/network, crypto wallets, GitHub, photo metadata, people (open sources)
 
 Screenshots (phone and Pixel Fold unfolded, dark and light) are in `docs/screenshots/`.
 
+## Exposure intelligence
+
+Open **Results → Exposure intelligence** after a breach hit. Expand an event to see its provider, date, field categories and recommended actions. HIBP lists categories across the entire breach. Public LeakCheck categories apply to the whole search. Keyed LeakCheck can attribute fields to a source and confirm a masked match for the identifier you supplied. Recon saves the match flag and field names without saving the leaked values. Earlier scans have no match flag and may list only the first 60 sources.
+
+Reports with the same normalized source name and date are grouped as possible duplicates. The breach review score uses up to 60 points for the most sensitive category, four per event excluding compilation-only events (up to 20), and 20 for a recent event within two years. This heuristic is separate from the overall scan score. Change alerts appear on the next comparable scan of the same target. They indicate new reports or additional categories, which can come from older incidents.
+
+**Mark secured** tracks an event separately for each search and set of categories. It does not change the provider's record or the score. Temporary sessions disable tracking.
+
 ## Source health and link safety
 
 Open **System → Sources → Source health & activity** for the latest result, elapsed time, and session totals. The dashboard observes module runs and HTTP activity from the shared clients. A completed module can contain partial findings. HTTP errors can include expected missing resources. Green checks in CI cannot guarantee that a provider is reachable from your phone. Counts stay in memory and include no queries, destination names entered by users, response bodies or credentials. Clear the activity panel to reset it.
