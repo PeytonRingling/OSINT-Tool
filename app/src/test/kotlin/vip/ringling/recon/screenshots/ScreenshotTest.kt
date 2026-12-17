@@ -15,6 +15,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -209,6 +211,23 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             }
         }
         rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/11g_studio.png")
+    }
+
+    @Test fun area_failed_lookup_guidance() {
+        val failed = ResultsUiState(input = zip, statuses = mapOf(ModuleId.REGISTRY to ModuleStatus.FAILED), registryAck = true)
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                vip.ringling.recon.ui.results.AreaSheetList(failed, ResultsActions(), emptyList(), null)
+            }
+        }
+        rule.onNodeWithText("LOOKUP FAILED").assertExists()
+        rule.onNodeWithText("No records", substring = true).assertDoesNotExist()
+        rule.onNodeWithText("Show distances").assertDoesNotExist()
+        rule.onNodeWithText("Verify with Idaho").assertExists()
+        rule.onNodeWithText("Spot an error?").performClick()
+        rule.onNodeWithText("request a review", substring = true).assertExists()
+        rule.onNodeWithText("Hide guidance").performClick()
+        rule.onNodeWithText("request a review", substring = true).assertDoesNotExist()
     }
 
     @Test fun area_gate() = shot("06_area_legal_notice", tab = null, content = results(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = zipDone.findings, registryAck = false)))

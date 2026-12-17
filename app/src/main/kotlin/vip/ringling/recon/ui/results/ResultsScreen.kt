@@ -429,7 +429,7 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
     val received = header?.facts?.firstOrNull { it.label == REGISTRY_RECEIVED }?.value
     val failed = ModuleId.REGISTRY in state.errors || state.statuses[ModuleId.REGISTRY] == ModuleStatus.FAILED
     val partial = failed || extras.any { it.id.startsWith("REGISTRY-note-") } || header?.facts?.any { it.label == PARTIAL_REGISTRY } == true
-    val unknown = records.isEmpty() && (state.running || partial || header == null)
+    val unknown = records.isEmpty() && (state.running || !confirmedEmpty(header?.id, state.statuses[ModuleId.REGISTRY], partial))
     val status = when {
         failed && records.isEmpty() -> "LOOKUP FAILED"
         partial -> "PARTIAL RESULTS · RECORDS MAY BE MISSING"
@@ -451,28 +451,26 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
             item { LegalNotice(actions.onAckRegistry) }
         } else {
             item {
-                Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (me == null) SignalButton("Show distances", actions.onRequestLocation, Modifier.weight(1f).height(48.dp), filled = true, icon = Icons.Outlined.MyLocation)
-                    else Box(Modifier.weight(1f))
-                    SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp), mono = true)
-                }
-                Text("YOUR LOCATION STAYS ON THIS DEVICE", color = sig.muted, style = ReconType.labelSmall.copy(fontSize = 9.5.sp), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                 if (records.isNotEmpty()) {
+                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (me == null) SignalButton("Show distances", actions.onRequestLocation, Modifier.weight(1f).height(48.dp), filled = true, icon = Icons.Outlined.MyLocation)
+                        else Box(Modifier.weight(1f))
+                        SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp), mono = true)
+                    }
+                    Text("YOUR LOCATION STAYS ON THIS DEVICE", color = sig.muted, style = ReconType.labelSmall.copy(fontSize = 9.5.sp), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                     val missing = records.count { it.geo == null }
                     val approximate = records.count { it.geo != null && vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags }
                     Text("${records.size - missing} mapped · $missing unmapped · $approximate marked approximate",
                         style = MaterialTheme.typography.bodySmall, color = sig.text)
                 }
-                if (received != null) Text("Response received ${received.take(16).replace('T', ' ')} UTC",
-                    style = MaterialTheme.typography.bodySmall, color = sig.muted)
+                if (!state.running && extras.none { it.id == "REGISTRY-nostate" }) RegistryVerification(received)
                 LegalNoticeBanner(Modifier.padding(horizontal = 0.dp))
                 summary?.let { RegistrySummaryRow(it, Modifier.padding(horizontal = 0.dp)) }
             }
             val closest = records.filter { it.fromSearchMeters != null }.sortedBy { it.fromSearchMeters }.take(3)
             if (closest.isNotEmpty()) item(key = "closest") { ClosestCard(closest) { actions.onFinding(it) } }
-            extras.filter { it.id != "REGISTRY-summary" }.forEach { n -> item(key = n.id) { RegistryNoteRow(n) } }
+            extras.filter { it.id != "REGISTRY-summary" && !(unknown && it.id == "REGISTRY-none") }.forEach { n -> item(key = n.id) { RegistryNoteRow(n) } }
             items(sorted, key = { it.id }) { r -> RegistryRow(r, me, state.selectedId == r.id, onOpen = { actions.onOpenFinding(r) }) { actions.onFinding(r) } }
-            if (records.isEmpty() && !state.running) item { Text(if (state.input?.type == vip.ringling.recon.domain.InputType.ADDRESS) "No registrants near this address." else "No records for this ZIP.", color = sig.safeText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp)) }
         }
     }
 }

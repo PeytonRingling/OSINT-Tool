@@ -31,6 +31,8 @@ Go to **Cases → select a case → Notes → Private notebook → Evidence Stud
 
 Registry results now distinguish partial coverage from a confirmed empty result, show when the registry responded, and separate mapped, unmapped and approximate locations. Response time does not establish when the underlying records were updated. Registry findings remain live-only.
 
+After acknowledging the legal notice, choose **Verify with Idaho** to repeat the lookup on the official state site. The link contains no search details. **Spot an error?** explains where to report a discrepancy. Times use your device’s local time zone.
+
 ## Reviewing and sharing a case
 
 Open **Cases → Changes → Review** to see the latest stored scan per target with increased risk, more exposures or a newly observed finding. A first scan appears only if it has exposures. A newer unchanged scan replaces the earlier flag. Count-only records stay out of Review. This view uses saved snapshots and makes no network requests.
