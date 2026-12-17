@@ -54,7 +54,7 @@ data class CaseView(
     val exposed: Int get() = CaseLogic.exposedTotal(states)
 }
 
-private fun buildCaseView(file: CaseFile, bySnap: Map<String, List<ScanSnapshot>>, findings: (CaseTarget) -> List<Finding>): CaseView {
+internal fun buildCaseView(file: CaseFile, bySnap: Map<String, List<ScanSnapshot>>, findings: (CaseTarget) -> List<Finding>): CaseView {
     val states = file.targets.map { t -> bySnap[t.key].orEmpty().sortedBy { it.ts }.let { CaseTargetState(t, it.lastOrNull(), it) } }
     return CaseView(
         file, states, CaseLogic.edges(file.targets), CaseLogic.pivots(file.targets, file.targets.associate { it.key to findings(it) }),
@@ -112,6 +112,13 @@ class CaseDetailViewModel @Inject constructor(
     private val history: HistoryRepository,
 ) : ViewModel() {
     val caseId: String = checkNotNull(handle["id"])
+
+    val notebook = repo.notebook(caseId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
+
+    suspend fun saveEntry(entry: vip.ringling.recon.data.db.NotebookEntry): Boolean =
+        entry.caseId == caseId && repo.saveEntry(entry)
+
+    fun removeEntry(id: Long) = viewModelScope.launch { repo.removeEntry(caseId, id) }
 
     /** The case's evidence ZIP: [report] plus the latest stored scan of every target (see [vip.ringling.recon.domain.EvidenceBundle]). */
     suspend fun evidenceZip(report: String, now: Long = System.currentTimeMillis()): Pair<String, ByteArray>? {

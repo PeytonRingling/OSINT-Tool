@@ -164,6 +164,20 @@ data class CaseTargetEntity(val caseId: String, val type: String, val value: Str
 @Entity(tableName = "case_notes")
 data class CaseNoteEntity(@PrimaryKey(autoGenerate = true) val id: Long = 0, val caseId: String, val text: String, val ts: Long)
 
+// Private evidence is deliberately outside case_notes, reports and the backup schema.
+@Entity(
+    tableName = "notebook",
+    indices = [androidx.room.Index("caseId")],
+    foreignKeys = [androidx.room.ForeignKey(
+        entity = CaseFileEntity::class, parentColumns = ["id"], childColumns = ["caseId"],
+        onDelete = androidx.room.ForeignKey.CASCADE,
+    )],
+)
+data class NotebookEntry(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val caseId: String, val source: String, val body: String, val confidence: String, val ts: Long,
+)
+
 @Dao
 interface CaseFileDao {
     @Query("SELECT id FROM cases")
@@ -190,7 +204,20 @@ interface CaseFileDao {
     @Query("SELECT * FROM case_notes WHERE caseId = :caseId")
     suspend fun notesFor(caseId: String): List<CaseNoteEntity>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    @Query("SELECT * FROM notebook WHERE caseId = :caseId ORDER BY ts DESC, id DESC")
+    fun notebook(caseId: String): Flow<List<NotebookEntry>>
+
+    @Insert
+    suspend fun insertEntry(entry: NotebookEntry)
+
+    @Query("UPDATE notebook SET source = :source, body = :body, confidence = :rating WHERE caseId = :caseId AND id = :id")
+    suspend fun reviseEntry(caseId: String, id: Long, source: String, body: String, rating: String): Int
+
+    @Query("DELETE FROM notebook WHERE caseId = :caseId AND id = :id")
+    suspend fun removeEntry(caseId: String, id: Long)
+
+    // REPLACE deletes and reinserts the parent, which would cascade into the notebook on backup merge.
+    @androidx.room.Upsert
     suspend fun upsertCase(e: CaseFileEntity)
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
@@ -236,7 +263,7 @@ interface WatchDao {
     suspend fun delete(id: String)
 }
 
-@Database(entities = [ScanEntity::class, CaseEntity::class, WatchEntity::class, SnapshotEntity::class, CaseFileEntity::class, CaseTargetEntity::class, CaseNoteEntity::class], version = 5, exportSchema = false)
+@Database(entities = [ScanEntity::class, CaseEntity::class, WatchEntity::class, SnapshotEntity::class, CaseFileEntity::class, CaseTargetEntity::class, CaseNoteEntity::class, NotebookEntry::class], version = 6, exportSchema = false)
 abstract class HistoryDb : RoomDatabase() {
     abstract fun storage(): StorageDao
     abstract fun scans(): ScanDao
@@ -246,6 +273,12 @@ abstract class HistoryDb : RoomDatabase() {
     abstract fun caseFiles(): CaseFileDao
 
     companion object {
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE notebook (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, caseId TEXT NOT NULL, source TEXT NOT NULL, body TEXT NOT NULL, confidence TEXT NOT NULL, ts INTEGER NOT NULL, FOREIGN KEY(caseId) REFERENCES cases(id) ON UPDATE NO ACTION ON DELETE CASCADE)")
+                db.execSQL("CREATE INDEX index_notebook_caseId ON notebook(caseId)")
+            }
+        }
         val MIGRATION_4_5 = object : Migration(4, 5) {
             override fun migrate(db: SupportSQLiteDatabase) { db.execSQL("ALTER TABLE `cases` ADD COLUMN `tags` TEXT NOT NULL DEFAULT ''") }
         }

@@ -70,10 +70,11 @@ fun CaseDetailRoute(
         )
     }
     when (dialog) {
+        "notebook" -> Notebook(vm) { dialog = "" }
         "add" -> AddTargetDialog({ dialog = "" }, vm::addTarget)
         "tags" -> EditTagsDialog(c.file.tags, { dialog = "" }) { vm.setTags(it); dialog = "" }
         "rename" -> RenameCaseDialog(c.file.name, { dialog = "" }) { vm.rename(it); dialog = "" }
-        "delete" -> ConfirmDialog("Delete ${c.file.name}?", "Removes the case, its targets and notes. The scans themselves stay in the Log.", "Delete", { dialog = "" }) { dialog = ""; vm.delete(onBack) }
+        "delete" -> ConfirmDialog("Delete ${c.file.name}?", "Removes the case, targets, notes and private notebook. The scans themselves stay in the Log.", "Delete", { dialog = "" }) { dialog = ""; vm.delete(onBack) }
     }
     CaseDetailScreen(
         c, st.tab,
@@ -85,6 +86,7 @@ fun CaseDetailRoute(
                 InputDetector.detect(p.query)?.let { vm.addTarget(it, InputDetector.normalize(p.query, it)) }
                 onRun(p.query)
             },
+            onNotebook = { dialog = "notebook" },
             onAddNote = vm::addNote, onDeleteNote = { vm.deleteNote(it.id) },
             onSaveMarkdown = { actions.saveFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
             onSavePdf = { actions.saveFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover())) },

@@ -1,0 +1,119 @@
+package vip.ringling.recon.ui.cases
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
+import vip.ringling.recon.data.db.NotebookEntry
+import vip.ringling.recon.ui.signal.*
+import vip.ringling.recon.ui.theme.ReconTheme
+import vip.ringling.recon.ui.theme.ReconType
+import java.time.Instant
+import java.time.ZoneId
+
+private val ratings = listOf("Unverified", "Supported", "Disputed")
+
+internal fun List<NotebookEntry>.matching(query: String, rating: String?): List<NotebookEntry> =
+    filter { row ->
+        (rating == null || row.confidence == rating) &&
+            (row.source.contains(query.trim(), true) || row.body.contains(query.trim(), true))
+    }
+
+@Composable
+internal fun Notebook(vm: CaseDetailViewModel, close: () -> Unit) {
+    val entries by vm.notebook.collectAsStateWithLifecycle()
+    val sig = ReconTheme.signal
+    val scope = rememberCoroutineScope()
+    // Keep private text in memory only. Do not put drafts or searches in saved instance state.
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableIntStateOf(0) }
+    var draft by remember(entries == null) { mutableStateOf<NotebookEntry?>(null) }
+    var deleting by remember { mutableStateOf<Long?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf(false) }
+    val edit = draft
+    fun dismiss() {
+        if (busy) return
+        if (edit == null) close() else { draft = null; error = false }
+    }
+    Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(
+        securePolicy = SecureFlagPolicy.SecureOn, usePlatformDefaultWidth = false,
+    )) {
+        Surface(Modifier.fillMaxSize(), color = sig.ground, contentColor = sig.text) {
+            Column(Modifier.safeDrawingPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    SignalLabel("Private notebook", color = sig.signal)
+                    TextButton(onClick = ::dismiss, enabled = !busy) { Text(if (edit == null) "Close" else "Cancel") }
+                }
+                if (entries == null) {
+                    Text("Requires an encrypted database and a regular session. Check System → Data.")
+                } else if (edit != null) {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        OutlinedTextField(edit.source, { draft = edit.copy(source = it.take(1024)) }, Modifier.fillMaxWidth(),
+                            label = { Text("Source name or URL") }, singleLine = true)
+                        OutlinedTextField(edit.body, { draft = edit.copy(body = it.take(12000)) }, Modifier.fillMaxWidth(),
+                            label = { Text("Evidence and context") }, minLines = 4, maxLines = 10)
+                        Text("Your assessment of this source", style = MaterialTheme.typography.bodyMedium)
+                        SegmentedControl(ratings, ratings.indexOf(edit.confidence), { draft = edit.copy(confidence = ratings[it]) })
+                        Text("Ratings are yours. They never affect exposure scores.", color = sig.muted)
+                        if (error) Text("Could not save. Check storage and encryption.", color = sig.alertText)
+                        SignalButton("Save entry", {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val saved = vm.saveEntry(edit.copy(source = edit.source.trim(), body = edit.body.trim(),
+                                        ts = if (edit.id == 0L) System.currentTimeMillis() else edit.ts))
+                                    error = !saved
+                                    if (saved) draft = null
+                                } catch (_: android.database.sqlite.SQLiteException) {
+                                    error = true
+                                } finally { busy = false }
+                            }
+                        }, Modifier.fillMaxWidth(), filled = true, enabled = !busy && edit.source.isNotBlank() && edit.body.isNotBlank())
+                    }
+                } else {
+                    val rows = entries.orEmpty()
+                    val visible = remember(rows, query, filter) { rows.matching(query, ratings.getOrNull(filter - 1)) }
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text("Encrypted on this device. Excluded from reports, ZIPs and backups. Deleting the case deletes these entries.", color = sig.muted) }
+                        item { SignalButton("New entry", { draft = NotebookEntry(0, vm.caseId, "", "", ratings.first(), 0) }, Modifier.fillMaxWidth(), filled = true) }
+                        if (rows.isNotEmpty()) {
+                            item { SignalTextField(query, { query = it }, "Search sources and evidence") }
+                            item { SegmentedControl(listOf("All") + ratings, filter, { filter = it }) }
+                            if (visible.isEmpty()) item { Text("No matching entries.") }
+                        }
+                        items(visible, key = { it.id }) { row ->
+                            HairPanel(Modifier.fillMaxWidth()) {
+                                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    val day = Instant.ofEpochMilli(row.ts).atZone(ZoneId.systemDefault()).toLocalDate()
+                                    SignalLabel("${row.confidence} · $day", color = sig.signal)
+                                    Text(row.source, style = ReconType.value)
+                                    Text(row.body)
+                                    if (deleting == row.id) Text("Permanently delete this entry?")
+                                    Row {
+                                        TextButton({ deleting = null; draft = row }) { Text("Edit") }
+                                        TextButton({
+                                            if (deleting == row.id) { vm.removeEntry(row.id); deleting = null }
+                                            else deleting = row.id
+                                        }) { Text(if (deleting == row.id) "Confirm delete" else "Delete", color = sig.alertText) }
+                                        if (deleting == row.id) TextButton({ deleting = null }) { Text("Cancel") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

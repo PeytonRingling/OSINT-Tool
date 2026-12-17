@@ -81,6 +81,7 @@ data class CaseDetailActions(
     val onTags: () -> Unit = {},
     val redacted: Boolean = false,
     val onShareSummary: () -> Unit = {},
+    val onNotebook: () -> Unit = {},
 )
 
 /** Case detail: header, link graph, Targets / Pivots / Notes / Changes tabs. [showChangesInline] renders the timeline on the Changes tab (large screens). */
@@ -128,6 +129,8 @@ fun CaseDetailScreen(
                 }
             }
             CaseTab.NOTES -> {
+                item { SignalButton("Private notebook", actions.onNotebook, Modifier.fillMaxWidth(), mono = true) }
+                item { SignalLabel("Notes included in full reports", small = true) }
                 item { NoteInput(actions.onAddNote) }
                 items(c.file.notes, key = { it.id }) { n -> NoteRow(n, actions.onDeleteNote) }
             }

@@ -1,6 +1,9 @@
 package vip.ringling.recon.data
 
 import java.util.UUID
+import vip.ringling.recon.data.db.NotebookEntry
+import vip.ringling.recon.data.db.DbEncryption
+import kotlinx.coroutines.flow.flowOf
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -31,6 +34,26 @@ class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
                 c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
             )
         }
+    }
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun notebook(caseId: String): Flow<List<NotebookEntry>?> =
+        combine(DbEncryption.statusFlow, TemporarySession.database) { status, temporary ->
+            status?.encrypted == true && temporary == null
+        }.flatMapLatest { enabled -> if (enabled) stored.notebook(caseId) else flowOf(null) }
+
+    suspend fun saveEntry(entry: NotebookEntry): Boolean {
+        if (DbEncryption.status?.encrypted != true || TemporarySession.active) return false
+        if (entry.source.isBlank() || entry.body.isBlank()) return false
+        if (entry.id == 0L) {
+            stored.insertEntry(entry)
+            return true
+        }
+        return stored.reviseEntry(entry.caseId, entry.id, entry.source, entry.body, entry.confidence) == 1
+    }
+
+    suspend fun removeEntry(caseId: String, id: Long) {
+        if (DbEncryption.status?.encrypted == true && !TemporarySession.active) stored.removeEntry(caseId, id)
     }
 
     suspend fun create(name: String, first: CaseTarget? = null, now: Long = System.currentTimeMillis()): String {

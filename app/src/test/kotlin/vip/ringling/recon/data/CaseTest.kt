@@ -282,6 +282,29 @@ class CaseTest {
         assertTrue("▲ 66 — Risk 34 → 100." in md && "pal@work.io" in md && "check the old gmail" in md && "never stored or included" in md, md)
     }
 
+    @Test fun notebookIsIsolatedFromNotesAndBackupsAndFollowsCaseDeletion() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        try {
+            val dao = db.caseFiles()
+            val repo = CaseFileRepository(dao)
+            val case = repo.create("Research")
+            val entry = vip.ringling.recon.data.db.NotebookEntry(0, case, "Private source", "Private observation", "Unverified", 123)
+            assertFalse(repo.saveEntry(entry), "No encrypted store in the test environment")
+            assertEquals(null, repo.notebook(case).first())
+            dao.insertEntry(entry)
+            val saved = dao.notebook(case).first().single()
+            assertEquals(0, dao.reviseEntry("another", saved.id, "x", "x", "Disputed"))
+            assertEquals(1, dao.reviseEntry(case, saved.id, entry.source, entry.body, "Supported"))
+            assertTrue(repo.savedCases.first().single().notes.isEmpty())
+            val backup = BackupManager(db).export()
+            assertFalse("Private source" in backup || "Private observation" in backup)
+            dao.upsertCase(vip.ringling.recon.data.db.CaseFileEntity(case, "Merged", 1))
+            assertEquals("Supported", dao.notebook(case).first().single().confidence)
+            repo.delete(case)
+            assertTrue(dao.notebook(case).first().isEmpty())
+        } finally { db.close() }
+    }
+
     @Test fun migrationFromV1KeepsHistoryAndCreatesNewTables() = runTest {
         val name = "mig-test.db"
         ctx.deleteDatabase(name)
@@ -290,7 +313,7 @@ class CaseTest {
         raw.execSQL("INSERT INTO scans VALUES('s1','jane','USERNAME',5,'[]')")
         raw.version = 1
         raw.close()
-        val db = Room.databaseBuilder(ctx, HistoryDb::class.java, name).addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, HistoryDb::class.java, name).addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5, HistoryDb.MIGRATION_5_6).allowMainThreadQueries().build()
         assertEquals("jane", db.scans().find("s1")!!.query)
         assertEquals(0, db.scans().find("s1")!!.scoreVersion, "rows from before versioning are legacy (0)")
         assertEquals(0, db.cases().all().first().size); assertEquals(0, db.watches().all().first().size)
