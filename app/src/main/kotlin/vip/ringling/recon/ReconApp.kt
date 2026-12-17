@@ -19,7 +19,7 @@ import kotlinx.coroutines.launch
 import vip.ringling.recon.data.net.ProxyState
 import vip.ringling.recon.data.settings.SettingsRepository
 import okhttp3.OkHttpClient
-import vip.ringling.recon.data.net.USER_AGENT
+import vip.ringling.recon.data.net.StreetTiles
 
 @HiltAndroidApp
 class ReconApp : Application(), SingletonImageLoader.Factory {
@@ -56,7 +56,7 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
                 OkHttpNetworkFetcherFactory(callFactory = {
                     OkHttpClient.Builder()
                         .proxySelector(ProxyState.selector)
-                        .addInterceptor { chain -> chain.proceed(chain.request().newBuilder().header("User-Agent", USER_AGENT).build()) }
+                        .addInterceptor(StreetTiles())
                         .build()
                 }),
             )
