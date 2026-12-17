@@ -2,7 +2,7 @@ package vip.ringling.recon.domain
 
 /**
  * One finished scan of one target. For ZIP / offender-registry scans only the record COUNT is kept (in [info]); [risk] is 0, [exposed] 0
- * and [findingIds] empty, so nothing about any registrant is ever stored. [info] = -1 marks a count that is unknown (older history rows).
+ * and [findingIds] empty, so nothing about any registrant is ever stored. [info] = -1 marks a count that is unknown (older history rows or an incomplete response).
  */
 data class ScanSnapshot(
     val id: String,
@@ -22,7 +22,13 @@ data class ScanSnapshot(
     companion object {
         fun of(id: String, input: ScanInput, findings: List<Finding>, ts: Long): ScanSnapshot =
             if (input.type.countsOnly) {
-                ScanSnapshot(id, input.type, input.raw, ts, 0, 0, findings.count { it.isRegistryRecord || it.isPersonMatch }, emptyList())
+                val count = findings.count { it.isRegistryRecord || it.isPersonMatch }
+                val unknown = input.type != InputType.PERSON && (
+                    findings.any { it.id == "REGISTRY-incomplete" || it.id.startsWith("REGISTRY-note-") ||
+                        (it.id == "REGISTRY-summary" && it.facts.any { fact -> fact.label == PARTIAL_REGISTRY }) } ||
+                        (count == 0 && findings.none { it.id == "REGISTRY-none" })
+                    )
+                ScanSnapshot(id, input.type, input.raw, ts, 0, 0, if (unknown) -1 else count, emptyList())
             } else {
                 val scored = findings.filter { it.scorable }
                 ScanSnapshot(
@@ -37,3 +43,7 @@ data class ScanSnapshot(
             else of(r.id, r.input, r.findings, r.timestampMillis)
     }
 }
+
+internal const val PARTIAL_REGISTRY = "Partial coverage"
+
+internal const val REGISTRY_RECEIVED = "Registry response received"

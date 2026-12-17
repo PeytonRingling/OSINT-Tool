@@ -3,6 +3,8 @@ package vip.ringling.recon.data.sources.registry
 import javax.inject.Inject
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+import vip.ringling.recon.domain.PARTIAL_REGISTRY
+import vip.ringling.recon.domain.REGISTRY_RECEIVED
 import vip.ringling.recon.domain.Confidence
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.GeoPoint
@@ -57,6 +59,14 @@ interface RegistryAdapter {
     fun searchAddress(query: vip.ringling.recon.domain.AddressQuery): Flow<RegistryEvent>? = null
 }
 
+
+private fun RegistryEvent.Header.coverage() = buildList {
+    add(vip.ringling.recon.domain.Fact(REGISTRY_RECEIVED, java.time.Instant.now().toString()))
+    if (capped || notes.isNotEmpty() || listed < totalMatches) {
+        add(vip.ringling.recon.domain.Fact(PARTIAL_REGISTRY, "Some records may be missing"))
+    }
+}
+
 class RegistrySource @Inject constructor(private val adapters: Set<@JvmSuppressWildcards RegistryAdapter>) : OsintSource {
     override val id = ModuleId.REGISTRY
     override val supportedInputTypes = setOf(InputType.ZIP, InputType.ADDRESS)
@@ -74,8 +84,11 @@ class RegistrySource @Inject constructor(private val adapters: Set<@JvmSuppressW
                     ev.notes.forEachIndexed { i, n ->
                         emit(Finding("REGISTRY-note-$i", ModuleId.REGISTRY, "Part of the registry could not be searched", n, Severity.INFO))
                     }
-                    if (ev.totalMatches == 0 && ev.listed == 0) {
-                        emit(Finding("REGISTRY-none", ModuleId.REGISTRY, "No records for $zip", "The ${adapter.stateName} registry reports no matches for this ZIP.", Severity.CLEAN, ev.searchUrl))
+                    if (ev.totalMatches == 0 && ev.listed == 0 && (ev.notes.isNotEmpty() || ev.capped)) {
+                        emit(Finding("REGISTRY-incomplete", ModuleId.REGISTRY, "Incomplete lookup",
+                            "No records returned from the available portion. Other records may exist.", Severity.INFO, ev.searchUrl, facts = ev.coverage()))
+                    } else if (ev.totalMatches == 0 && ev.listed == 0) {
+                        emit(Finding("REGISTRY-none", ModuleId.REGISTRY, "No records for $zip", "The ${adapter.stateName} registry reports no matches for this ZIP.", Severity.CLEAN, ev.searchUrl, facts = ev.coverage()))
                     } else {
                         emit(
                             Finding(
@@ -83,7 +96,7 @@ class RegistrySource @Inject constructor(private val adapters: Set<@JvmSuppressW
                                 title = "${ev.totalMatches} match${if (ev.totalMatches == 1) "" else "es"} in $zip",
                                 detail = (if (ev.capped) "Showing ${ev.listed} of ${ev.totalMatches}; open the official ${adapter.stateName} registry for the rest. " else "") +
                                     "Matches are by location only. The registry warns that records may not relate to the person you have in mind; verify before relying on any of this.",
-                                severity = Severity.INFO, url = ev.searchUrl,
+                                severity = Severity.INFO, url = ev.searchUrl, facts = ev.coverage(),
                             ),
                         )
                     }
@@ -116,8 +129,11 @@ class RegistrySource @Inject constructor(private val adapters: Set<@JvmSuppressW
                 is RegistryEvent.Header -> {
                     ev.notes.forEachIndexed { i, n -> emit(Finding("REGISTRY-note-$i", ModuleId.REGISTRY, "Part of the registry could not be searched", n, Severity.INFO)) }
                     val where = if (q.cityWide) "${q.city} (nearest to ${q.street} first)" else "${q.miles} mile${if (q.miles == 1) "" else "s"} of ${q.street}, ${q.city}"
-                    if (ev.totalMatches == 0 && ev.listed == 0) {
-                        emit(Finding("REGISTRY-none", ModuleId.REGISTRY, "No registrants within $where", "The ${adapter.stateName} registry lists no registrant addresses in that radius.", Severity.CLEAN, ev.searchUrl))
+                    if (ev.totalMatches == 0 && ev.listed == 0 && (ev.notes.isNotEmpty() || ev.capped)) {
+                        emit(Finding("REGISTRY-incomplete", ModuleId.REGISTRY, "Incomplete lookup",
+                            "No records returned from the available portion. Other records may exist.", Severity.INFO, ev.searchUrl, facts = ev.coverage()))
+                    } else if (ev.totalMatches == 0 && ev.listed == 0) {
+                        emit(Finding("REGISTRY-none", ModuleId.REGISTRY, "No registrants within $where", "The ${adapter.stateName} registry lists no registrant addresses in that radius.", Severity.CLEAN, ev.searchUrl, facts = ev.coverage()))
                     } else {
                         emit(
                             Finding(
@@ -128,7 +144,7 @@ class RegistrySource @Inject constructor(private val adapters: Set<@JvmSuppressW
                                 severity = Severity.INFO, url = ev.searchUrl,
                                 // The searched address itself (where the registry placed it) and the exact search radius, for the map ring.
                                 // (Kept in facts, not geo, so the searched address is never mistaken for a registrant's pin.)
-                                facts = listOfNotNull(
+                                facts = ev.coverage() + listOfNotNull(
                                     ev.center?.let { vip.ringling.recon.domain.Fact(vip.ringling.recon.domain.SEARCH_CENTER_FACT, "${it.lat},${it.lng}") },
                                     ev.radiusMeters?.let { vip.ringling.recon.domain.Fact(vip.ringling.recon.domain.SEARCH_RADIUS_FACT, it.toInt().toString()) },
                                 ),

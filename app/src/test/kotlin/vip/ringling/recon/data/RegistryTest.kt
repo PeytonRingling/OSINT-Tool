@@ -250,6 +250,14 @@ class RegistrySourceTest {
         assertEquals("REGISTRY-nostate", f.single().id)
     }
 
+    @Test fun incompleteZeroIsNotAConfirmedNoMatch() = runTest {
+        val header = RegistryEvent.Header(0, 0, false, "u", listOf("One source unavailable"))
+        val findings = RegistrySource(setOf(FakeAdapter(listOf(header)))).collect(zip)
+        assertTrue(findings.none { it.id == "REGISTRY-none" })
+        assertTrue(vip.ringling.recon.domain.ScanSnapshot.of("scan", zip, findings, 1).records == null)
+        assertTrue(findings.any { it.id == "REGISTRY-incomplete" && it.severity == Severity.INFO })
+    }
+
     @Test fun cappedHeaderSaysHowManyAreShown() = runTest {
         val e = RegistryEntry("A-1", "X", "s", "u")
         val f = RegistrySource(setOf(FakeAdapter(listOf(RegistryEvent.Header(300, 150, true, "u"), RegistryEvent.Entry(e))))).collect(zip)

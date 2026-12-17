@@ -58,6 +58,8 @@ import vip.ringling.recon.domain.ModuleStatus
 import vip.ringling.recon.domain.RiskScore
 import vip.ringling.recon.domain.Severity
 import vip.ringling.recon.domain.isRegistryRecord
+import vip.ringling.recon.domain.PARTIAL_REGISTRY
+import vip.ringling.recon.domain.REGISTRY_RECEIVED
 import vip.ringling.recon.domain.scorable
 import vip.ringling.recon.ui.components.LegalNotice
 import vip.ringling.recon.ui.components.LegalNoticeBanner
@@ -423,13 +425,25 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
     }
     val extras = state.findings.filter { it.module == ModuleId.REGISTRY && !it.isRegistryRecord }
     val summary = extras.firstOrNull { it.id == "REGISTRY-summary" }
+    val header = summary ?: extras.firstOrNull { it.id == "REGISTRY-none" || it.id == "REGISTRY-incomplete" }
+    val received = header?.facts?.firstOrNull { it.label == REGISTRY_RECEIVED }?.value
+    val failed = ModuleId.REGISTRY in state.errors || state.statuses[ModuleId.REGISTRY] == ModuleStatus.FAILED
+    val partial = failed || extras.any { it.id.startsWith("REGISTRY-note-") } || header?.facts?.any { it.label == PARTIAL_REGISTRY } == true
+    val unknown = records.isEmpty() && (state.running || partial || header == null)
+    val status = when {
+        failed && records.isEmpty() -> "LOOKUP FAILED"
+        partial -> "PARTIAL RESULTS · RECORDS MAY BE MISSING"
+        state.running -> "SEARCH IN PROGRESS"
+        unknown -> "COVERAGE UNKNOWN"
+        else -> "IDAHO REGISTRY"
+    }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
         item {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(records.size.toString(), color = sig.signal, style = ReconType.numeral.copy(fontSize = 72.sp, lineHeight = 58.sp))
+                Text(if (unknown) "–" else records.size.toString(), color = sig.signal, style = ReconType.numeral.copy(fontSize = 72.sp, lineHeight = 58.sp))
                 Column(Modifier.padding(bottom = 4.dp)) {
                     SignalLabel(if (records.size == 1) "Registry record" else "Registry records", color = sig.text)
-                    Text("IDAHO ADULT + JUVENILE · LIVE LOOKUP", color = sig.muted, style = ReconType.labelSmall.copy(fontSize = 10.5.sp), modifier = Modifier.padding(top = 3.dp))
+                    Text(status, color = if (partial) sig.alertText else sig.muted, style = ReconType.labelSmall.copy(fontSize = 10.5.sp), modifier = Modifier.padding(top = 3.dp))
                 }
             }
         }
@@ -443,6 +457,14 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
                     SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp), mono = true)
                 }
                 Text("YOUR LOCATION STAYS ON THIS DEVICE", color = sig.muted, style = ReconType.labelSmall.copy(fontSize = 9.5.sp), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                if (records.isNotEmpty()) {
+                    val missing = records.count { it.geo == null }
+                    val approximate = records.count { it.geo != null && vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags }
+                    Text("${records.size - missing} mapped · $missing unmapped · $approximate marked approximate",
+                        style = MaterialTheme.typography.bodySmall, color = sig.text)
+                }
+                if (received != null) Text("Response received ${received.take(16).replace('T', ' ')} UTC",
+                    style = MaterialTheme.typography.bodySmall, color = sig.muted)
                 LegalNoticeBanner(Modifier.padding(horizontal = 0.dp))
                 summary?.let { RegistrySummaryRow(it, Modifier.padding(horizontal = 0.dp)) }
             }
