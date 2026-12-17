@@ -65,6 +65,21 @@ class EvidenceBundleTest {
         assertTrue(files.getValue("SHA256SUMS").decodeToString().lines().first().matches(Regex("[0-9a-f]{64}  report.md")), "sha256sum -c format")
     }
 
+    @Test fun sameSecondAndSameSlugPreservesBothReports() {
+        val a = record.copy(input = ScanInput("a.b@example.test", InputType.EMAIL))
+        val b = record.copy(input = ScanInput("a-b@example.test", InputType.EMAIL))
+        val zip = EvidenceBundle.build("Case", "report", listOf(a, b), 100)
+        assertEquals(2, entries(zip).keys.count { it.startsWith("scans/") })
+        assertTrue(EvidenceBundle.verify(zip).isEmpty())
+    }
+
+    @Test fun emptyChecksumFileAloneDoesNotVerify() {
+        val bytes = java.io.ByteArrayOutputStream()
+        ZipOutputStream(bytes).use { it.putNextEntry(ZipEntry("SHA256SUMS")) }
+        assertTrue("manifest.json missing" in EvidenceBundle.verify(bytes.toByteArray()))
+        assertTrue(EvidenceBundle.verify(byteArrayOf(1, 2, 3)).isNotEmpty())
+    }
+
     @Test fun anyEditedFileIsCaught() {
         val files = entries(EvidenceBundle.build("Case A", "# Case A", listOf(record), 1_760_000_100_000)).toMutableMap()
         files["report.md"] = "# Case A (edited)".toByteArray()
