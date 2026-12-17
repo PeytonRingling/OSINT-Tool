@@ -76,6 +76,8 @@ data class MapPin(val id: String, val geo: GeoPoint, val severity: Severity, val
 
 /** Street = OpenStreetMap; Satellite = Esri World Imagery. The choice is remembered in settings. */
 class MapLayerState(val satellite: Boolean, val onChange: (Boolean) -> Unit)
+internal class MapLight(val street: Int = 0, val satellite: Int = 0, val update: (Boolean, Int) -> Unit = { _, _ -> })
+internal val LocalLight = compositionLocalOf { MapLight() }
 val LocalMapLayer = compositionLocalOf { MapLayerState(false) {} }
 
 private const val TILE_PX = 256.0
@@ -111,13 +113,14 @@ fun TileMap(
     val cs = MaterialTheme.colorScheme
     val layer = LocalMapLayer.current
     val satellite = layer.satellite
+    val light = LocalLight.current.let { if (satellite) it.satellite else it.street }
     val dark = isSystemInDarkTheme() || cs.background.red < 0.2f
     BoxWithConstraints(modifier.clip(clipShape).background(cs.surfaceContainerHigh)) {
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }.toDouble()
         val hPx = with(density) { maxHeight.toPx() }.toDouble()
-        val fitPoints = pins.map { it.geo } + listOfNotNull(me)
-        val key = fitPoints.sortedBy { it.lat * 1000 + it.lng }.joinToString { "%.5f,%.5f".format(it.lat, it.lng) }
+        val fitPoints = remember(pins, me) { pins.map { it.geo } + listOfNotNull(me) }
+        val key = remember(fitPoints) { fitPoints.toSet() }
         // Fit into a viewport inset on every side so pins never sit under the zoom buttons or the attribution.
         val insetX = with(density) { 72.dp.toPx() }.toDouble(); val insetY = with(density) { 44.dp.toPx() }.toDouble()
         val fitW = (wPx - 2 * insetX).coerceAtLeast(80.0); val fitH = (hPx - 2 * insetY).coerceAtLeast(80.0)
@@ -147,15 +150,19 @@ fun TileMap(
         }
 
         Box(
-            Modifier.fillMaxSize().pointerInput(oneFingerPan) {
+            Modifier.fillMaxSize().pointerInput(oneFingerPan, wPx, hPx) {
                 // A map inside a scrolling page only claims two-finger gestures, so one finger still scrolls the page.
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
+                    var travel = Offset.Zero
+                    var dragging = false
                     do {
                         val event = awaitPointerEvent()
                         if (event.changes.count { it.pressed } >= 2 || oneFingerPan) {
                             val zc = event.calculateZoom(); val pan = event.calculatePan(); val c = event.calculateCentroid()
-                            if (zc != 1f || pan != Offset.Zero) {
+                            travel += pan
+                            if (zc != 1f || travel.getDistance() > viewConfiguration.touchSlop) dragging = true
+                            if (dragging && (zc != 1f || pan != Offset.Zero)) {
                                 userMoved = true
                                 cx -= pan.x; cy -= pan.y
                                 if (zc != 1f && c.isSpecified) zoomAround(zoom + log2(zc.toDouble()), c.x.toDouble(), c.y.toDouble())
@@ -164,7 +171,7 @@ fun TileMap(
                         }
                     } while (event.changes.any { it.pressed })
                 }
-            }.pointerInput(Unit) {
+            }.pointerInput(wPx, hPx) {
                 detectTapGestures(onDoubleTap = { zoomAround(zoom + 1, it.x.toDouble(), it.y.toDouble()) })
             }.semantics { contentDescription = "Map showing ${pins.size} locations" },
         ) {
@@ -206,6 +213,9 @@ fun TileMap(
                 color = cs.onSurface, style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.align(Alignment.TopStart).padding(controlsPadding).padding(6.dp)
                     .background(cs.surface, MaterialTheme.shapes.small).padding(6.dp))
+            if (light != 0) Canvas(Modifier.fillMaxSize()) {
+                drawRect((if (light > 0) Color.White else Color.Black).copy(alpha = kotlin.math.abs(light) / 100f))
+            }
             // Faint grid so the map reads as a map while tiles load (and in offline screenshots).
             Canvas(Modifier.fillMaxSize()) {
                 if (!imagesOn) {

@@ -46,6 +46,7 @@ internal fun markerGroups(pins: List<MapPin>, spacing: Float, project: (MapPin) 
     return groups
 }
 
+internal val LocalMapHaptics = compositionLocalOf { false }
 internal val LocalPinMode = compositionLocalOf<Pair<PinMode, (PinMode) -> Unit>> {
     PinMode.SMART to {}
 }
@@ -150,6 +151,8 @@ internal fun RegistryMarkers(
 @Composable
 private fun PinDot(point: Offset, pin: MapPin, count: Int, selected: Boolean, dim: Boolean, onTap: () -> Unit) {
     val sig = ReconTheme.signal
+    val feedback = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptics = LocalMapHaptics.current
     val many = count > 1
     val description = if (many) "Choose from $count overlapping pins"
         else pin.label + if (pin.approximate) ", approximate location" else ""
@@ -160,7 +163,10 @@ private fun PinDot(point: Offset, pin: MapPin, count: Int, selected: Boolean, di
         else -> 24.dp
     }
     Box(Modifier.offset { IntOffset((point.x - 24.dp.toPx()).roundToInt(), (point.y - 24.dp.toPx()).roundToInt()) }
-        .size(48.dp).alpha(if (dim) 0.65f else 1f).clip(CircleShape).clickable(onClick = onTap)
+        .size(48.dp).alpha(if (dim) 0.65f else 1f).clip(CircleShape).clickable {
+            if (haptics) feedback.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.ContextClick)
+            onTap()
+        }
         .semantics { contentDescription = description }, contentAlignment = Alignment.Center) {
         Box(Modifier.size(size).clip(CircleShape).background(if (selected) sig.signal else Color.White)
             .padding(if (selected) 4.dp else 2.dp).clip(CircleShape)
@@ -177,6 +183,13 @@ internal fun RegistryLegend(onClose: () -> Unit) {
     AlertDialog(onDismissRequest = onClose, title = { Text("Map legend") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val light = LocalLight.current
+                listOf(false, true).forEach { satellite ->
+                    var value by remember { mutableFloatStateOf((if (satellite) light.satellite else light.street).toFloat()) }
+                    Text((if (satellite) "Satellite" else "Street") + " brightness · ${value.toInt()}%")
+                    Slider(value, { value = it }, valueRange = -50f..50f, steps = 19,
+                        onValueChangeFinished = { light.update(satellite, value.toInt()) })
+                }
                 Text("Pin display", style = MaterialTheme.typography.titleMedium)
                 PinMode.entries.forEach { option ->
                     Row(Modifier.fillMaxWidth().clickable { change(option) }.heightIn(min = 48.dp),

@@ -499,7 +499,7 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
             val closest = records.filter { it.fromSearchMeters != null }.sortedBy { it.fromSearchMeters }.take(3)
             if (closest.isNotEmpty()) item(key = "closest") { ClosestCard(closest) { actions.onFinding(it) } }
             extras.filter { it.id != "REGISTRY-summary" && !(unknown && it.id == "REGISTRY-none") }.forEach { n -> item(key = n.id) { RegistryNoteRow(n) } }
-            items(sorted, key = { it.id }) { r -> RegistryRow(r, me, state.selectedId == r.id, onOpen = { actions.onOpenFinding(r) }) { actions.onFinding(r) } }
+            items(sorted, key = { it.id }) { r -> RegistryRow(r, me, state.selectedId == r.id, expandable = true, onOpen = { actions.onOpenFinding(r) }) { actions.onFinding(r) } }
         }
     }
 }
@@ -514,7 +514,7 @@ private fun RegistryNoteRow(f: Finding) {
 }
 
 @Composable
-fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Unit)? = null, onClick: () -> Unit) {
+fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Unit)? = null, expandable: Boolean = false, onClick: () -> Unit) {
     val sig = ReconTheme.signal
     val dist = distanceMeters(me, f)
     Column(Modifier.fillMaxWidth().background(if (selected) sig.signal.copy(alpha = 0.07f) else Color.Transparent)) {
@@ -534,9 +534,20 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
             Column(horizontalAlignment = Alignment.End) {
                 dist?.let { Text(vip.ringling.recon.domain.Geo.formatDistance(it), color = sig.signal, style = ReconType.value.copy(fontSize = 12.sp)) }
                 Box(
-                    Modifier.size(40.dp).let { m -> if (onOpen == null) m else m.clickable(onClickLabel = "Open record details", onClick = onOpen) },
+                    Modifier.size(48.dp).let { m -> if (onOpen == null) m else m.clickable(onClickLabel = "Open record details", onClick = onOpen) },
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted) }
+            }
+        }
+        if (expandable && f.detail.contains('\n')) {
+            var expanded by remember(f.id) { mutableStateOf(false) }
+            androidx.compose.material3.TextButton({ expanded = !expanded }, Modifier.heightIn(min = 48.dp)
+                .semantics { contentDescription = (if (expanded) "Collapse " else "Expand ") + f.title }) {
+                Text(if (expanded) "Hide details" else "Show details")
+            }
+            androidx.compose.animation.AnimatedVisibility(expanded) {
+                Text(f.detail.substringAfter('\n'), Modifier.padding(bottom = 12.dp), color = sig.text,
+                    style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

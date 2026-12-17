@@ -9,6 +9,8 @@ data class AppSettings(
     val dynamicColor: Boolean = false,
     val haptics: Boolean = true,
     val pinMode: PinMode = PinMode.SMART,
+    val streetLight: Int = 0,
+    val satelliteLight: Int = 0,
     val mapSatellite: Boolean = false,
     val proxyMode: vip.ringling.recon.data.net.ProxyMode = vip.ringling.recon.data.net.ProxyMode.OFF,
     val proxyHost: String = "",

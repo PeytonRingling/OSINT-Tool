@@ -31,6 +31,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val dynamicKey = booleanPreferencesKey("dynamic")
     private val hapticsKey = booleanPreferencesKey("haptics")
     private val pinModeKey = stringPreferencesKey("registry_pin_mode")
+    private val streetLight = intPreferencesKey("street_light")
+    private val satelliteLight = intPreferencesKey("satellite_light")
     private val satelliteKey = booleanPreferencesKey("map_satellite")
     private val proxyModeKey = stringPreferencesKey("proxy_mode")
     private val proxyHostKey = stringPreferencesKey("proxy_host")
@@ -57,6 +59,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             dynamicColor = p[dynamicKey] ?: false,
             haptics = p[hapticsKey] ?: true,
             pinMode = PinMode.entries.firstOrNull { it.name == p[pinModeKey] } ?: PinMode.SMART,
+            streetLight = p[streetLight] ?: 0,
+            satelliteLight = p[satelliteLight] ?: 0,
             mapSatellite = p[satelliteKey] ?: false,
             proxyMode = p[proxyModeKey]?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() } ?: ProxyMode.OFF,
             proxyHost = p[proxyHostKey].orEmpty(),
@@ -85,6 +89,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setDynamic(on: Boolean) = context.store.edit { it[dynamicKey] = on }
     suspend fun setHaptics(on: Boolean) = context.store.edit { it[hapticsKey] = on }
     suspend fun setPinMode(mode: PinMode) = context.store.edit { it[pinModeKey] = mode.name }
+    suspend fun setLight(satellite: Boolean, value: Int) = context.store.edit {
+        it[if (satellite) satelliteLight else streetLight] = value.coerceIn(-50, 50)
+    }
     suspend fun setMapSatellite(on: Boolean) = context.store.edit { it[satelliteKey] = on }
     suspend fun setProxyMode(m: ProxyMode) = context.store.edit { it[proxyModeKey] = m.name }
     suspend fun setProxyHost(h: String) = context.store.edit { it[proxyHostKey] = h }

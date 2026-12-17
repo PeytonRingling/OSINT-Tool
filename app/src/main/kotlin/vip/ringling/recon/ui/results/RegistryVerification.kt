@@ -32,12 +32,12 @@ internal fun responseTime(raw: String?, zone: ZoneId = ZoneId.systemDefault()): 
 }
 
 @Composable
-internal fun RegistryVerification(received: String?) {
+internal fun RegistryVerification(received: String?, detail: Boolean = false) {
     val sig = ReconTheme.signal
     val context = LocalContext.current
     var showHelp by rememberSaveable(received) { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(top = 6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(responseTime(received), style = MaterialTheme.typography.bodySmall, color = sig.muted)
+        if (!detail) Text(responseTime(received), style = MaterialTheme.typography.bodySmall, color = sig.muted)
         Text("Record update dates are unknown.", style = MaterialTheme.typography.bodySmall, color = sig.muted)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SignalButton("Verify with Idaho", {

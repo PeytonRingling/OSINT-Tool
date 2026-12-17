@@ -63,6 +63,7 @@ class MainViewModel @Inject constructor(
     fun dismissBatch() = controller.dismissBatch()
     fun cancelBatch() = controller.cancelBatch()
     fun setPinMode(mode: vip.ringling.recon.data.settings.PinMode) { viewModelScope.launch { settingsRepo.setPinMode(mode) } }
+    fun setLight(satellite: Boolean, value: Int) { viewModelScope.launch { settingsRepo.setLight(satellite, value) } }
     fun setMapSatellite(on: Boolean) { viewModelScope.launch { settingsRepo.setMapSatellite(on) } }
     val me: StateFlow<GeoPoint?> = userLocation.location
     fun hasLocationPermission() = userLocation.hasPermission()

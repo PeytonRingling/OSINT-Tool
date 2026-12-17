@@ -92,6 +92,8 @@ fun ReconRoot(vm: MainViewModel = hiltViewModel()) {
         }
         val me by vm.me.collectAsStateWithLifecycle()
         CompositionLocalProvider(LocalUserLocation provides me, vip.ringling.recon.ui.map.LocalPinMode provides (settings.pinMode to vm::setPinMode),
+            vip.ringling.recon.ui.map.LocalMapHaptics provides settings.haptics,
+            vip.ringling.recon.ui.map.LocalLight provides vip.ringling.recon.ui.map.MapLight(settings.streetLight, settings.satelliteLight, vm::setLight),
             LocalMapLayer provides MapLayerState(settings.mapSatellite, vm::setMapSatellite), vip.ringling.recon.ui.components.LocalOpsecImages provides settings.opsec) {
             val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
             androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {

@@ -128,6 +128,10 @@ fun FindingDetail(
                     }
                     finding.confidence?.takeIf { finding.imageLargeUrl == null && finding.module != ModuleId.REGISTRY }?.let { ConfidenceMeter(it) }
                     if (finding.module == ModuleId.REGISTRY) {
+                        vip.ringling.recon.ui.results.RegistryVerification(null, detail = true)
+                        if (vip.ringling.recon.domain.APPROXIMATE_TAG in finding.tags) {
+                            Text("Approximate pin · the address could not be placed precisely. Verify the original record.", color = cs.error)
+                        }
                         RemoteImage(
                             finding.imageLargeUrl ?: finding.imageUrl, "Photo of ${finding.title}",
                             Modifier.fillMaxWidth().height(if (finding.imageLargeUrl ?: finding.imageUrl != null) 260.dp else 72.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit,
