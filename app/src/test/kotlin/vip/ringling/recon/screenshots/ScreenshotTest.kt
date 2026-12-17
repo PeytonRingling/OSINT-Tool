@@ -205,6 +205,27 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun results_domain() = shot("05_results_domain", tab = null, content = results(ResultsUiState(input = domain, statuses = domainDone.statuses, findings = domainDone.findings)))
 
+    @Test fun evidence_connections() {
+        val rows = listOf("Public notice", "Meeting minutes", "Agenda PDF").mapIndexed { i, source ->
+            vip.ringling.recon.data.db.NotebookEntry(i + 1L, "example", source, "[ ] Verify date #meeting /public", "Unverified", NOW)
+        }
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+                        vip.ringling.recon.ui.signal.SignalLabel("Evidence review")
+                        vip.ringling.recon.ui.cases.ReviewTools(vip.ringling.recon.ui.cases.indexEntries(rows),
+                            listOf(rows.first()), {}, {}, { _, _ -> })
+                    }
+                }
+            }
+        }
+        rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/11h_connections.png")
+        rule.onNodeWithText("Review selected PDF").performClick()
+        rule.onNodeWithText("Export private text?").assertExists()
+        rule.onNodeWithText("Cancel").performClick()
+    }
+
     @Test fun evidence_studio() {
         rule.setContent {
             ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {

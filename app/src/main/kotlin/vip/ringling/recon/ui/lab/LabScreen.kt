@@ -150,7 +150,7 @@ private fun HeaderTool(onPivot: (String) -> Unit) {
 private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: String? = null, initialUrl: String? = null, onPrefillUsed: () -> Unit = {}) {
     val sig = ReconTheme.signal
     val scope = rememberCoroutineScope()
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by remember { mutableStateOf("") }
     androidx.compose.runtime.LaunchedEffect(initialUrl) { if (initialUrl != null) { url = initialUrl; onPrefillUsed() } }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<TraceResult?>(null) }
@@ -171,10 +171,12 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
             }
         }
     }
-    // A link handed over from the QR or message tool is followed straight away.
-    androidx.compose.runtime.LaunchedEffect(prefill) { if (prefill != null) { url = prefill; onPrefillUsed(); busy = true; domainFlags = null; result = vm.trace(prefill); busy = false; result?.chain?.lastOrNull()?.let { checkDomain(it) } } }
+    androidx.compose.runtime.LaunchedEffect(prefill) {
+        if (prefill != null) { url = prefill; onPrefillUsed(); result = null; domainFlags = null }
+    }
+    if (url.isNotBlank()) Text(localPreview(url), color = sig.text)
     Text("Follows the link's redirects to show where it really ends up. Recon contacts the link (through your Tor/proxy setting if on) but never loads the page.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-    SignalTextField(url, { url = it; result = null }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+    SignalTextField(url, { url = it; result = null; domainFlags = null; vtFlags = null; vtTarget = null }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SignalButton("Check domain only", { checkDomain(url) }, Modifier.weight(1f), enabled = url.isNotBlank() && !checking, mono = true)
         SignalButton(if (busy) "Following…" else "Follow link", { busy = true; domainFlags = null; scope.launch { result = vm.trace(url); busy = false; result?.chain?.lastOrNull()?.let { checkDomain(it) } } }, Modifier.weight(1f), filled = true, enabled = url.isNotBlank() && !busy)
@@ -296,10 +298,20 @@ private fun QrTool(onInspectLink: (String) -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var text by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf(false) }
+    val decodeScope = rememberCoroutineScope()
     val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) {
-            val bmp = runCatching { ctx.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } }.getOrNull()
-            text = bmp?.let { vip.ringling.recon.data.lab.QrReader.decode(it) }; failed = text == null
+            text = null
+            failed = false
+            decodeScope.launch {
+                text = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    runCatching {
+                        val bitmap = vip.ringling.recon.data.StudioImage.load(ctx, uri).bitmap
+                        try { vip.ringling.recon.data.lab.QrReader.decode(bitmap) } finally { bitmap.recycle() }
+                    }.getOrNull()
+                }
+                failed = text == null
+            }
         }
     }
     var scanning by remember { mutableStateOf(false) }
@@ -324,6 +336,7 @@ private fun QrTool(onInspectLink: (String) -> Unit) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SignalLabel("Decoded")
                 Text(t, color = sig.text, style = ReconType.value.copy(fontSize = 13.sp))
+                Text(localPreview(t), color = sig.muted)
                 if (vip.ringling.recon.data.lab.LinkTracer.normalize(t) != null && (t.startsWith("http", true) || '.' in t)) SignalButton("Inspect this link", { onInspectLink(t) }, Modifier.fillMaxWidth(), filled = true)
             }
         }
@@ -342,3 +355,12 @@ private fun DecodeTool() {
 }
 
 private fun LinkTracerNormalize(raw: String) = vip.ringling.recon.data.lab.LinkTracer.normalize(raw) ?: raw
+
+internal fun localPreview(raw: String): String {
+    val link = vip.ringling.recon.data.lab.LinkTracer.normalize(raw) ?: return "No supported HTTP link detected"
+    val uri = java.net.URI(link)
+    return listOfNotNull("Destination · ${uri.host}", if (uri.userInfo != null) "Contains credentials before the host" else null,
+        if (uri.scheme.equals("http", true)) "Unencrypted HTTP" else null,
+        if (uri.host.contains("xn--", true)) "Encoded international domain" else null,
+        if (uri.query != null) "Query may contain private data" else null).joinToString(" · ")
+}

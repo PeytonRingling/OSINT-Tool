@@ -50,6 +50,26 @@ class EvidenceStudioTest {
 @Config(sdk = [36])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class StudioDeviceTest {
+    @Test fun longOcrParagraphContinuesAcrossPages() {
+        // Robolectric does not implement PdfDocument's native writer. Exercise the
+        // production pagination logic against Android's native text layout instead.
+        val text = "example ".repeat(1500)
+        val paint = android.text.TextPaint().apply { textSize = 10f }
+        val layout = android.text.StaticLayout.Builder.obtain(text, 0, text.length, paint, 515).build()
+        assertEquals(0, PdfWriter.pageEnd(layout, 0, 1f))
+        var line = 0
+        var pages = 0
+        while (line < layout.lineCount) {
+            val next = PdfWriter.pageEnd(layout, line, 762f)
+            assertTrue(next > line)
+            assertTrue(layout.getLineBottom(next - 1) - layout.getLineTop(line) <= 762)
+            line = next
+            pages++
+        }
+        assertTrue(pages >= 2)
+        assertEquals(text.length, layout.getLineEnd(line - 1))
+    }
+
     @Test fun redactionSurvivesPngRoundTripAndLeavesOriginalIntact() {
         val src = createBitmap(40, 20)
         src.eraseColor(Color.RED)

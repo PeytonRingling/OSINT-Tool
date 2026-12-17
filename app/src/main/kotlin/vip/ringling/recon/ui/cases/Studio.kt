@@ -42,6 +42,7 @@ internal fun Studio(
     val scope = rememberCoroutineScope()
     val sig = ReconTheme.signal
     var link by remember { mutableStateOf("") }
+    var expected by remember { mutableStateOf("") }
     var image by remember { mutableStateOf<StudioImage?>(null) }
     var uri by remember { mutableStateOf<Uri?>(null) }
     var backup by remember { mutableStateOf<Uri?>(null) }
@@ -116,6 +117,11 @@ internal fun Studio(
                     onDraft(capture(link, caseId))
                 }
             }, Modifier.fillMaxWidth(), enabled = !busy && link.isNotBlank())
+            val archive = remember(link) { runCatching { EvidenceReview.archive(link) }.getOrNull() }
+            Text("Wayback Machine opens externally and receives the public URL. Remove query strings and private paths first.", color = sig.muted)
+            SignalButton("View archived snapshots", {
+                archive?.let { vip.ringling.recon.ui.LinkOpener.openOrCopy(context, it)?.let { notice -> message = notice } }
+            }, Modifier.fillMaxWidth(), enabled = archive != null && !busy)
             SignalLabel("Documents", color = sig.signal)
             SignalButton("Open image or PDF", { pick.launch(arrayOf("image/*", "application/pdf")) }, Modifier.fillMaxWidth(), enabled = !busy)
             Text("Extract English text on device, inspect photo metadata or redact a copy. Saved text is searchable in the notebook.", color = sig.muted)
@@ -124,6 +130,22 @@ internal fun Studio(
             SignalButton("Restore notebook", { restore.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy)
         } else {
             Text(current.description)
+            Text("File SHA-256 · ${current.fileHash}", style = MaterialTheme.typography.bodySmall)
+            val matches = remember(rows, current.fileHash) {
+                rows.count { current.fileHash in EvidenceReview.hashes(it.body) }
+            }
+            if (matches > 0) Text("Same file hash in $matches saved entries", color = sig.signal)
+            OutlinedTextField(expected, { expected = it.trim().take(65) }, Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("Expected SHA-256 (optional)") })
+            if (expected.isNotEmpty()) Text(when {
+                !expected.matches(Regex("[0-9a-fA-F]{64}")) -> "Enter all 64 hexadecimal characters"
+                expected.equals(current.fileHash, true) -> "File matches the supplied hash"
+                else -> "Hash mismatch · check the file and reference"
+            })
+            SignalButton("Draft file citation", {
+                val now = System.currentTimeMillis()
+                onDraft(NotebookEntry(0, caseId, "File review", "File SHA-256 · ${current.fileHash}\n${current.description}", "Unverified", now))
+            }, Modifier.fillMaxWidth(), enabled = !busy)
             if (current.pages > 1) Row {
                 TextButton({ load(requireNotNull(uri), current.page - 1) }, enabled = !busy && current.page > 0 && masks.isEmpty()) { Text("Previous") }
                 TextButton({ load(requireNotNull(uri), current.page + 1) }, enabled = !busy && current.page + 1 < current.pages && masks.isEmpty()) { Text("Next page") }
@@ -132,7 +154,7 @@ internal fun Studio(
             MaskPreview(current, masks, !busy)
             Row {
                 TextButton({ masks.removeAt(masks.lastIndex) }, enabled = !busy && masks.isNotEmpty()) { Text("Undo mask") }
-                TextButton({ masks.clear(); image = null; uri = null; message = "" }, enabled = !busy) { Text("Close document") }
+                TextButton({ masks.clear(); image = null; expected = ""; uri = null; message = "" }, enabled = !busy) { Text("Close document") }
             }
             SignalButton("Save flattened PNG", {
                 val boxes = masks.toList()
@@ -148,7 +170,7 @@ internal fun Studio(
                         val rendered = current.flattened(boxes)
                         val text = StudioImage.recognize(context, rendered)
                         require(text.isNotBlank())
-                        "OCR · ${Instant.ofEpochMilli(now)}\nPNG SHA-256 · ${digest(StudioImage.png(rendered))}\n\n" +
+                        "OCR · ${Instant.ofEpochMilli(now)}\nFile SHA-256 · ${current.fileHash}\nPNG SHA-256 · ${digest(StudioImage.png(rendered))}\n\n" +
                             text.take(11600) + if (text.length > 11600) "\n[Excerpt truncated]" else ""
                     }
                     val name = if (current.pages > 1) "Document page ${current.page + 1}" else "Document"

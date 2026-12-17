@@ -3,6 +3,7 @@ package vip.ringling.recon.data
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.graphics.pdf.PdfDocument
+import androidx.core.graphics.withClip
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -43,6 +44,14 @@ object PdfWriter {
         return 1
     }
 
+    /** Consecutive layout lines that fit in the space left on a page. */
+    internal fun pageEnd(layout: Layout, first: Int, available: Float): Int {
+        val top = layout.getLineTop(first)
+        var end = first
+        while (end < layout.lineCount && layout.getLineBottom(end) - top <= available) end++
+        return end
+    }
+
     fun fromMarkdown(md: String, cover: Cover? = null): ByteArray {
         val doc = PdfDocument()
         var page: PdfDocument.Page? = null
@@ -58,9 +67,24 @@ object PdfWriter {
             }
             val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT; color = 0xFF111111.toInt() }
             val layout = StaticLayout.Builder.obtain(text.ifEmpty { " " }, 0, text.ifEmpty { " " }.length, paint, W - 2 * M).setAlignment(Layout.Alignment.ALIGN_NORMAL).build()
-            if (y + layout.height > H - M) newPage()
-            page!!.canvas.save(); page!!.canvas.translate(M.toFloat(), y); layout.draw(page!!.canvas); page!!.canvas.restore()
-            y += layout.height + if (bold) 4f else 1f
+            // A single OCR paragraph can span many pages. Clip only at complete text lines.
+            var first = 0
+            while (first < layout.lineCount) {
+                var end = pageEnd(layout, first, H - M - y)
+                if (end == first) {
+                    newPage()
+                    end = pageEnd(layout, first, H - M - y).coerceAtLeast(first + 1)
+                }
+                val top = layout.getLineTop(first)
+                val h = layout.getLineBottom(end - 1) - top
+                val canvas = page!!.canvas
+                canvas.withClip(M.toFloat(), y, (W - M).toFloat(), y + h) {
+                    translate(M.toFloat(), y - top)
+                    layout.draw(this)
+                }
+                y += h + if (bold) 4f else 1f
+                first = end
+            }
         }
         page?.let(doc::finishPage)
         return ByteArrayOutputStream().also { doc.writeTo(it); doc.close() }.toByteArray()

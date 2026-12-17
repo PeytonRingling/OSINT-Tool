@@ -18,6 +18,7 @@ import vip.ringling.recon.data.db.NotebookEntry
 import vip.ringling.recon.ui.signal.*
 import vip.ringling.recon.ui.theme.ReconTheme
 import vip.ringling.recon.ui.theme.ReconType
+import vip.ringling.recon.data.EvidenceReview
 import java.time.Instant
 import java.time.ZoneId
 
@@ -42,6 +43,10 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
     var studio by androidx.compose.runtime.saveable.rememberSaveable(vm.caseId) { mutableStateOf(false) }
+    var selected by remember(entries == null) { mutableStateOf(emptyList<Long>()) }
+    var tools by remember { mutableStateOf(false) }
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var oldest by remember { mutableStateOf(false) }
     val edit = draft
     fun dismiss() {
         if (busy) return
@@ -65,6 +70,16 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
                             label = { Text("Source name or URL") }, singleLine = true)
                         OutlinedTextField(edit.body, { draft = edit.copy(body = it.take(12000)) }, Modifier.fillMaxWidth(),
                             label = { Text("Evidence and context") }, minLines = 4, maxLines = 10)
+                        val masked = remember(edit.body) { EvidenceReview.redact(edit.body) }
+                        if (masked != edit.body) {
+                            Text("Possible contact or ID information. Review before saving.")
+                            TextButton({ draft = edit.copy(body = masked) }, enabled = masked.length <= 12000) { Text("Mask suggested text") }
+                        }
+                        Text(EvidenceReview.assessment(edit))
+                        FlowRow {
+                            TextButton({ draft = edit.copy(body = edit.body + " #star") }, enabled = "#star" !in EvidenceReview.tags(edit.body) && edit.body.length <= 11994) { Text("Bookmark") }
+                            TextButton({ draft = edit.copy(body = "[ ] " + edit.body) }, enabled = edit.body.length <= 11996 && !edit.body.startsWith("[")) { Text("Make task") }
+                        }
                         Text("Your assessment of this source", style = MaterialTheme.typography.bodyMedium)
                         SegmentedControl(ratings, ratings.indexOf(edit.confidence), { draft = edit.copy(confidence = ratings[it]) })
                         Text("Ratings are yours. They never affect exposure scores.", color = sig.muted)
@@ -87,12 +102,26 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
                     Studio(vm.caseId, entries.orEmpty(), save, vm.capture::read, vm::restoreNotebook) { draft = it; studio = false }
                 } else {
                     val rows = entries.orEmpty()
-                    val visible = remember(rows, query, filter) { rows.matching(query, ratings.getOrNull(filter - 1)) }
-                    LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item { Text("Encrypted on this device. Excluded from reports, ZIPs and regular backups. Use Evidence Studio for encrypted backup. Deleting the case deletes these entries.", color = sig.muted) }
+                    val cards by produceState<List<IndexCard>>(emptyList(), rows, tools) {
+                        value = if (tools) kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { indexEntries(rows) } else emptyList()
+                    }
+                    val visible = remember(rows, query, filter, oldest) {
+                        val matches = rows.matching(query, ratings.getOrNull(filter - 1))
+                        if (oldest) matches.sortedBy { it.ts } else matches.sortedByDescending { it.ts }
+                    }
+                    LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        item { Text("Encrypted on this device. Only explicit PDF review exports private text. Excluded from regular reports, ZIPs and backups. Use Evidence Studio for encrypted backup. Deleting the case deletes these entries.", color = sig.muted) }
                         item { SignalButton("New entry", { draft = NotebookEntry(0, vm.caseId, "", "", ratings.first(), 0) }, Modifier.fillMaxWidth(), filled = true) }
                         item { SignalButton("Evidence Studio", { studio = true }, Modifier.fillMaxWidth()) }
                         if (rows.isNotEmpty()) {
+                            item {
+                                Row {
+                                    TextButton({ tools = !tools }) { Text(if (tools) "Hide review" else "Review & compare") }
+                                    TextButton({ oldest = !oldest }) { Text(if (oldest) "Oldest first" else "Newest first") }
+                                }
+                                if (tools && cards.size == rows.size) ReviewTools(cards, selected.mapNotNull { id -> cards.find { it.entry.id == id }?.entry },
+                                    { selected = it }, { query = it; filter = 0 }, save)
+                            }
                             item { SignalTextField(query, { query = it }, "Search sources and evidence") }
                             item { SegmentedControl(listOf("All") + ratings, filter, { filter = it }) }
                             if (visible.isEmpty()) item { Text("No matching entries.") }
@@ -104,11 +133,30 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
                                     SignalLabel("${row.confidence} · $day", color = sig.signal)
                                     Text(row.source, style = ReconType.value)
                                     Text(row.body)
+                                    if (row.body.startsWith("[ ] ") || row.body.startsWith("[x] ")) {
+                                        val done = row.body.startsWith("[x] ")
+                                        TextButton({
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    error = !vm.saveEntry(row.copy(body = (if (done) "[ ] " else "[x] ") + row.body.drop(4)))
+                                                } catch (_: android.database.sqlite.SQLiteException) { error = true }
+                                                finally { busy = false }
+                                            }
+                                        }, enabled = !busy) { Text(if (done) "Reopen task" else "Mark complete") }
+                                        if (error) Text("Could not save task.", color = sig.alertText)
+                                    }
+                                    if (tools) {
+                                        TextButton({
+                                            selected = if (row.id in selected) selected - row.id else (selected + row.id).takeLast(2)
+                                            if (selected.isNotEmpty()) scope.launch { listState.animateScrollToItem(3) }
+                                        }) { Text(if (row.id in selected) "Deselect" else "Select for review") }
+                                    }
                                     if (deleting == row.id) Text("Permanently delete this entry?")
                                     Row {
                                         TextButton({ deleting = null; draft = row }) { Text("Edit") }
                                         TextButton({
-                                            if (deleting == row.id) { vm.removeEntry(row.id); deleting = null }
+                                            if (deleting == row.id) { selected = selected - row.id; vm.removeEntry(row.id); deleting = null }
                                             else deleting = row.id
                                         }) { Text(if (deleting == row.id) "Confirm delete" else "Delete", color = sig.alertText) }
                                         if (deleting == row.id) TextButton({ deleting = null }) { Text("Cancel") }

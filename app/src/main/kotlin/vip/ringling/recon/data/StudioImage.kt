@@ -17,7 +17,7 @@ import java.nio.ByteBuffer
 import vip.ringling.recon.data.sources.image.ImageSource
 import kotlin.math.roundToInt
 
-internal data class StudioImage(val bitmap: Bitmap, val description: String, val page: Int = 0, val pages: Int = 1) {
+internal data class StudioImage(val bitmap: Bitmap, val description: String, val page: Int = 0, val pages: Int = 1, val fileHash: String = "") {
     /** Always render onto a fresh opaque raster. Never pass the original or a reversible overlay to export or OCR. */
     fun flattened(masks: List<RectF>): Bitmap {
         val out = createBitmap(bitmap.width, bitmap.height, Bitmap.Config.ARGB_8888)
@@ -39,7 +39,19 @@ internal data class StudioImage(val bitmap: Bitmap, val description: String, val
             require(uri.scheme == "content")
             if (resolver.getType(uri) == "application/pdf") {
                 return requireNotNull(resolver.openFileDescriptor(uri, "r")).use { descriptor ->
-                    require(descriptor.statSize <= 40L * 1024 * 1024)
+                    require(descriptor.statSize in 1..40L * 1024 * 1024)
+                    val hash = java.security.MessageDigest.getInstance("SHA-256")
+                    // Read the exact descriptor rendered below, without moving its file offset.
+                    val buffer = ByteArray(65536)
+                    var offset = 0L
+                    while (offset < descriptor.statSize) {
+                        val n = android.system.Os.pread(descriptor.fileDescriptor, buffer, 0, buffer.size, offset)
+                        require(n > 0)
+                        hash.update(buffer, 0, n)
+                        offset += n
+                        require(offset <= 40L * 1024 * 1024)
+                    }
+                    val fingerprint = hash.digest().joinToString("") { "%02x".format(it) }
                     PdfRenderer(descriptor).use { renderer ->
                         renderer.openPage(page).use { p ->
                             val scale = 2200f / maxOf(p.width, p.height).coerceAtLeast(1)
@@ -47,7 +59,7 @@ internal data class StudioImage(val bitmap: Bitmap, val description: String, val
                                 (p.height * scale).roundToInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
                             b.eraseColor(Color.WHITE)
                             p.render(b, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            StudioImage(b, "PDF · page ${page + 1} of ${renderer.pageCount}", page, renderer.pageCount)
+                            StudioImage(b, "PDF · page ${page + 1} of ${renderer.pageCount} · ${p.width} × ${p.height} pt · ${descriptor.statSize} bytes", page, renderer.pageCount, fingerprint)
                         }
                     }
                 }
@@ -62,11 +74,12 @@ internal data class StudioImage(val bitmap: Bitmap, val description: String, val
             }
             val meta = runCatching {
                 val exif = ExifInterface(data.inputStream())
-                listOfNotNull(exif.getAttribute(ExifInterface.TAG_MODEL)?.take(80),
+                listOfNotNull(exif.getAttribute(ExifInterface.TAG_SOFTWARE)?.take(80)?.let { "Software tag · $it (does not prove editing)" },
+                    exif.getAttribute(ExifInterface.TAG_MODEL)?.take(80),
                     exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)?.take(32),
                     if (exif.latLong != null) "GPS present" else "No GPS tag detected").joinToString(" · ")
             }.getOrDefault("Metadata unavailable")
-            return StudioImage(image, "Image · $meta")
+            return StudioImage(image, "Image · ${data.size} bytes · $meta", fileHash = digest(data))
         }
 
         fun png(bitmap: Bitmap): ByteArray = ByteArrayOutputStream().use {
