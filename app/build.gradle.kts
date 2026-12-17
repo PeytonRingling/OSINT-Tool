@@ -125,6 +125,7 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.jsoup)
+    implementation(libs.tesseract)
     implementation(libs.libphonenumber)
     implementation(libs.phone.geocoder)
     implementation(libs.phone.carrier)

@@ -18,7 +18,18 @@ On **Cases**, select **Customize** to sort by recent activity, case name or revi
 
 Inside a case, open **Notes → Private notebook**. Record a source or citation, add the evidence and context, and mark it **Unverified**, **Supported** or **Disputed**. These manual assessments belong to individual entries. They never change a scan's risk score. Search entries by source or text and combine the search with a rating filter.
 
-Notebook entries require the encrypted database and a regular session. They stay separate from ordinary notes and are excluded from reports, evidence ZIPs and all backups. Deleting a case, clearing app data or uninstalling the app permanently removes its notebook. Ordinary notes remain part of full reports and backups.
+Notebook entries require the encrypted database and a regular session. They stay separate from ordinary notes and are excluded from reports, evidence ZIPs and regular app backups. Deleting a case, clearing app data or uninstalling the app permanently removes its notebook. Ordinary notes remain part of full reports and backups.
+
+### Evidence Studio
+
+Go to **Cases → select a case → Notes → Private notebook → Evidence Studio**.
+
+- **Capture page text** requests a direct public HTTPS page through Recon’s network settings. It saves a reviewable excerpt with the original URL, capture time and hash of the response body. Script-rendered content, redirects and pages over 2 MB are unsupported. A hash alone cannot prove authorship or recover the original page. For a visual record, import a screenshot from your browser.
+- **Open image or PDF** previews a local image or one PDF page at a time. Photos show available camera, time and GPS-presence information. Drag to mask an area, then save a flattened PNG using the system picker. The copy has a maximum dimension of 2200 pixels. The original stays intact. Check your saved copy before sharing.
+- **Extract text** runs [English OCR](docs/ocr/README.md) locally on the masked page. Check the draft, enter a useful source label and save it to search later in the notebook. Each saved entry holds an excerpt and a PNG hash. The image itself is only exported if you choose to save a PNG.
+- **Back up notebook** writes a separate password-encrypted file for this case. Keep the passphrase safe. To move entries to another phone, open the destination case and use **Restore notebook**. Confirm the entry count before merging. Exact duplicates are skipped. The file limit is 16 MiB. Regular app backups still exclude private notebooks.
+
+Registry results now distinguish partial coverage from a confirmed empty result, show when the registry responded, and separate mapped, unmapped and approximate locations. Response time does not establish when the underlying records were updated. Registry findings remain live-only.
 
 ## Reviewing and sharing a case
 

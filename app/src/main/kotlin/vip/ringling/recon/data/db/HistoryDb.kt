@@ -207,6 +207,23 @@ interface CaseFileDao {
     @Query("SELECT * FROM notebook WHERE caseId = :caseId ORDER BY ts DESC, id DESC")
     fun notebook(caseId: String): Flow<List<NotebookEntry>>
 
+    @Query("SELECT * FROM notebook WHERE caseId = :caseId")
+    suspend fun notebookRows(caseId: String): List<NotebookEntry>
+
+    @androidx.room.Transaction
+    suspend fun mergeNotebook(caseId: String, rows: List<NotebookEntry>): Int {
+        val have = notebookRows(caseId).map { it.copy(id = 0) }.toMutableSet()
+        var added = 0
+        for (row in rows) {
+            require(row.caseId == caseId && row.id == 0L)
+            if (have.add(row)) {
+                insertEntry(row)
+                added++
+            }
+        }
+        return added
+    }
+
     @Insert
     suspend fun insertEntry(entry: NotebookEntry)
 

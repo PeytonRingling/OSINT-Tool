@@ -30,7 +30,7 @@ internal fun List<NotebookEntry>.matching(query: String, rating: String?): List<
     }
 
 @Composable
-internal fun Notebook(vm: CaseDetailViewModel, close: () -> Unit) {
+internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit, close: () -> Unit) {
     val entries by vm.notebook.collectAsStateWithLifecycle()
     val sig = ReconTheme.signal
     val scope = rememberCoroutineScope()
@@ -41,9 +41,11 @@ internal fun Notebook(vm: CaseDetailViewModel, close: () -> Unit) {
     var deleting by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }
+    var studio by androidx.compose.runtime.saveable.rememberSaveable(vm.caseId) { mutableStateOf(false) }
     val edit = draft
     fun dismiss() {
         if (busy) return
+        if (edit == null && studio) { studio = false; return }
         if (edit == null) close() else { draft = null; error = false }
     }
     Dialog(onDismissRequest = ::dismiss, properties = DialogProperties(
@@ -52,8 +54,8 @@ internal fun Notebook(vm: CaseDetailViewModel, close: () -> Unit) {
         Surface(Modifier.fillMaxSize(), color = sig.ground, contentColor = sig.text) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SignalLabel("Private notebook", color = sig.signal)
-                    TextButton(onClick = ::dismiss, enabled = !busy) { Text(if (edit == null) "Close" else "Cancel") }
+                    SignalLabel(if (studio) "Evidence Studio" else "Private notebook", color = sig.signal)
+                    TextButton(onClick = ::dismiss, enabled = !busy) { Text(if (edit != null) "Cancel" else if (studio) "Back" else "Close") }
                 }
                 if (entries == null) {
                     Text("Requires an encrypted database and a regular session. Check System → Data.")
@@ -81,12 +83,15 @@ internal fun Notebook(vm: CaseDetailViewModel, close: () -> Unit) {
                             }
                         }, Modifier.fillMaxWidth(), filled = true, enabled = !busy && edit.source.isNotBlank() && edit.body.isNotBlank())
                     }
+                } else if (studio) {
+                    Studio(vm.caseId, entries.orEmpty(), save, vm.capture::read, vm::restoreNotebook) { draft = it; studio = false }
                 } else {
                     val rows = entries.orEmpty()
                     val visible = remember(rows, query, filter) { rows.matching(query, ratings.getOrNull(filter - 1)) }
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        item { Text("Encrypted on this device. Excluded from reports, ZIPs and backups. Deleting the case deletes these entries.", color = sig.muted) }
+                        item { Text("Encrypted on this device. Excluded from reports, ZIPs and regular backups. Use Evidence Studio for encrypted backup. Deleting the case deletes these entries.", color = sig.muted) }
                         item { SignalButton("New entry", { draft = NotebookEntry(0, vm.caseId, "", "", ratings.first(), 0) }, Modifier.fillMaxWidth(), filled = true) }
+                        item { SignalButton("Evidence Studio", { studio = true }, Modifier.fillMaxWidth()) }
                         if (rows.isNotEmpty()) {
                             item { SignalTextField(query, { query = it }, "Search sources and evidence") }
                             item { SegmentedControl(listOf("All") + ratings, filter, { filter = it }) }

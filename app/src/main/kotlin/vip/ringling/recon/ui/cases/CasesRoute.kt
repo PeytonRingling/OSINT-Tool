@@ -70,7 +70,7 @@ fun CaseDetailRoute(
         )
     }
     when (dialog) {
-        "notebook" -> Notebook(vm) { dialog = "" }
+        "notebook" -> Notebook(vm, actions.saveFile) { dialog = "" }
         "add" -> AddTargetDialog({ dialog = "" }, vm::addTarget)
         "tags" -> EditTagsDialog(c.file.tags, { dialog = "" }) { vm.setTags(it); dialog = "" }
         "rename" -> RenameCaseDialog(c.file.name, { dialog = "" }) { vm.rename(it); dialog = "" }

@@ -195,6 +195,22 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun results_domain() = shot("05_results_domain", tab = null, content = results(ResultsUiState(input = domain, statuses = domainDone.statuses, findings = domainDone.findings)))
 
+    @Test fun evidence_studio() {
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
+                    androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
+                        vip.ringling.recon.ui.signal.SignalLabel("Evidence Studio")
+                        vip.ringling.recon.ui.cases.Studio(
+                            "example", emptyList(), { _, _ -> }, { _, _ -> error("No network in preview") }, { 0 }, {},
+                        )
+                    }
+                }
+            }
+        }
+        rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/11g_studio.png")
+    }
+
     @Test fun area_gate() = shot("06_area_legal_notice", tab = null, content = results(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = zipDone.findings, registryAck = false)))
 
     @Test fun area_results() = shot("06b_area_results_distance", tab = null, me = GeoPoint(43.6125, -116.2105), content = results(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = zipDone.findings, registryAck = true)))

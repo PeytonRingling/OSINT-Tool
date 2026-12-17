@@ -42,6 +42,11 @@ class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
             status?.encrypted == true && temporary == null
         }.flatMapLatest { enabled -> if (enabled) stored.notebook(caseId) else flowOf(null) }
 
+    suspend fun restoreNotebook(caseId: String, entries: List<NotebookEntry>): Int {
+        check(DbEncryption.status?.encrypted == true && !TemporarySession.active)
+        return stored.mergeNotebook(caseId, entries)
+    }
+
     suspend fun saveEntry(entry: NotebookEntry): Boolean {
         if (DbEncryption.status?.encrypted != true || TemporarySession.active) return false
         if (entry.source.isBlank() || entry.body.isBlank()) return false

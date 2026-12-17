@@ -110,6 +110,7 @@ class CaseDetailViewModel @Inject constructor(
     private val repo: CaseFileRepository,
     snapshots: SnapshotRepository,
     private val history: HistoryRepository,
+    internal val capture: vip.ringling.recon.data.WebCapture,
 ) : ViewModel() {
     val caseId: String = checkNotNull(handle["id"])
 
@@ -117,6 +118,9 @@ class CaseDetailViewModel @Inject constructor(
 
     suspend fun saveEntry(entry: vip.ringling.recon.data.db.NotebookEntry): Boolean =
         entry.caseId == caseId && repo.saveEntry(entry)
+
+    suspend fun restoreNotebook(entries: List<vip.ringling.recon.data.db.NotebookEntry>) =
+        repo.restoreNotebook(caseId, entries)
 
     fun removeEntry(id: Long) = viewModelScope.launch { repo.removeEntry(caseId, id) }
 
