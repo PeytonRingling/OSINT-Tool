@@ -10,6 +10,14 @@ phone, IP/network, crypto wallets, GitHub, photo metadata, people (open sources)
 
 Screenshots (phone and Pixel Fold unfolded, dark and light) are in `docs/screenshots/`.
 
+## Reviewing and sharing a case
+
+Open **Cases → Changes → Review** to see the latest stored scan per target with increased risk, more exposures or a newly observed finding. A first scan appears only if it has exposures. A newer unchanged scan replaces the earlier flag. Count-only records stay out of Review. This view uses saved snapshots and makes no network requests.
+
+- **Share counts only** sends totals without names, timestamps, findings or notes. This works even when global redaction is off.
+- **Share filtered timeline** includes only the displayed events. With redaction on it sends counts only. Full case reports can contain notes and identifiers.
+- Evidence ZIPs preserve distinct scans even when their filenames would collide. The manifest and checksums detect inconsistencies. They cannot establish who created a bundle or confirm that source claims are true.
+
 ## Build
 
 Requires **JDK 21** and the Android SDK (platform `android-37.2`, build-tools 37).

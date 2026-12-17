@@ -1,6 +1,6 @@
 package vip.ringling.recon.domain
 
-enum class ChangeKind { FIRST, WORSE, BETTER, INFO_MORE, SAME }
+enum class ChangeKind { FIRST, WORSE, BETTER, INFO_MORE, CHANGED, SAME }
 
 /** One scan of one target, described against the previous scan of the SAME target. Built only from stored snapshots; nothing about causes is inferred. */
 data class ChangeEvent(
@@ -43,6 +43,7 @@ object CaseChanges {
             cur.exposed < prev.exposed -> ChangeEvent(cur, prev, ChangeKind.BETTER, "−${prev.exposed - cur.exposed} exposed", summary)
             cur.info > prev.info -> ChangeEvent(cur, prev, ChangeKind.INFO_MORE, "+${cur.info - prev.info} info", summary)
             cur.info < prev.info -> ChangeEvent(cur, prev, ChangeKind.BETTER, "−${prev.info - cur.info} info", summary)
+            newIds.isNotEmpty() || goneIds.isNotEmpty() -> ChangeEvent(cur, prev, ChangeKind.CHANGED, "Findings changed", summary)
             else -> ChangeEvent(cur, prev, ChangeKind.SAME, "No change", summary)
         }
     }
@@ -58,6 +59,23 @@ object CaseChanges {
             else -> ChangeEvent(cur, prev, ChangeKind.SAME, "No change", "Records unchanged at $n.")
         }
     }
+
+    /** One row per target. A later unchanged scan supersedes an older alert. */
+    fun review(events: List<ChangeEvent>): List<ChangeEvent> =
+        events.groupBy { it.snapshot.key }.values.map { rows -> rows.maxBy { it.snapshot.ts } }
+            .filter { event ->
+                val current = event.snapshot
+                val previous = event.previous
+                when {
+                    current.isArea -> false
+                    previous == null -> current.exposed > 0
+                    event.worse || current.exposed > previous.exposed -> true
+                    else -> {
+                        val known = previous.findingIds.toHashSet()
+                        current.findingIds.any { it !in known }
+                    }
+                }
+            }.sortedByDescending { it.snapshot.ts }
 
     /** Every scan of every target, each diffed against the previous scan of the same target, newest first. */
     fun events(states: List<CaseTargetState>): List<ChangeEvent> =

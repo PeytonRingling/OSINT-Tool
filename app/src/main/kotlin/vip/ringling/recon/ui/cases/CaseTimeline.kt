@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -53,10 +55,11 @@ import vip.ringling.recon.ui.signal.riskTone
 import vip.ringling.recon.ui.theme.ReconTheme
 import vip.ringling.recon.ui.theme.ReconType
 
-enum class ChangeFilter(val label: String) { ALL("All changes"), WORSE("Worse"), BETTER("Better") }
+enum class ChangeFilter(val label: String) { ALL("All"), REVIEW("Review"), WORSE("Worse"), BETTER("Better") }
 
 fun List<ChangeEvent>.filtered(f: ChangeFilter) = when (f) {
     ChangeFilter.ALL -> this
+    ChangeFilter.REVIEW -> CaseChanges.review(this)
     ChangeFilter.WORSE -> filter { it.worse }
     ChangeFilter.BETTER -> filter { it.better }
 }
@@ -64,7 +67,7 @@ fun List<ChangeEvent>.filtered(f: ChangeFilter) = when (f) {
 private fun ChangeEvent.tone() = when (kind) {
     ChangeKind.WORSE -> Tone.ALERT
     ChangeKind.BETTER -> Tone.SAFE
-    ChangeKind.INFO_MORE -> Tone.INFO
+    ChangeKind.CHANGED, ChangeKind.INFO_MORE -> Tone.INFO
     ChangeKind.FIRST, ChangeKind.SAME -> Tone.MUTED
 }
 
@@ -114,21 +117,26 @@ private fun ExposureLine(values: List<Int>, color: Color, modifier: Modifier) {
     }
 }
 
-/** Vertical timeline grouped by day. Each event shows time, target type, value, a delta tag and a one-line diff taken from stored scan snapshots. */
-@Composable
-fun ChangeTimeline(events: List<ChangeEvent>, now: Long, modifier: Modifier = Modifier) {
-    val sig = ReconTheme.signal
-    if (events.isEmpty()) {
-        Text("No changes to show.", color = sig.muted, style = MaterialTheme.typography.bodyMedium, modifier = modifier.padding(vertical = 16.dp))
-        return
+/** Leave rows in the parent lazy list, including in the unfolded workspace. */
+internal fun LazyListScope.timelineRows(events: List<ChangeEvent>, now: Long, filter: ChangeFilter) {
+    val visible = events.filtered(filter)
+    if (filter == ChangeFilter.REVIEW) item {
+        Text(
+            "Latest scan per target with increased risk, more exposures or new findings. First scans appear only with exposures.",
+            color = ReconTheme.signal.muted, style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(top = 10.dp),
+        )
     }
-    Column(modifier) {
-        var last = ""
-        events.forEach { e ->
-            val day = dayLabel(e.snapshot.ts, now)
-            if (day != last) { last = day; SignalLabel(day, Modifier.padding(top = 14.dp, bottom = 8.dp, start = 2.dp)) }
-            TimelineEvent(e, now)
+    if (visible.isEmpty()) item {
+        Text(if (filter == ChangeFilter.REVIEW) "No recent changes flagged for review." else "No changes to show.",
+            color = ReconTheme.signal.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp))
+    }
+    itemsIndexed(visible) { i, event ->
+        val day = dayLabel(event.snapshot.ts, now)
+        if (i == 0 || day != dayLabel(visible[i - 1].snapshot.ts, now)) {
+            SignalLabel(day, Modifier.padding(top = 14.dp, bottom = 8.dp, start = 2.dp))
         }
+        TimelineEvent(event, now)
     }
 }
 
@@ -173,12 +181,12 @@ fun CaseTimelineScreen(c: CaseView, filter: ChangeFilter, onFilter: (ChangeFilte
                         SignalLabel("${caseLabel(c.file.number)} · Changes", color = sig.signal, small = true)
                         Text(c.file.name, color = sig.text, style = ReconType.pageTitle.copy(fontSize = 28.sp, lineHeight = 30.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Normal), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    SignalIconButton(Icons.Rounded.FileDownload, "Export timeline", onExport)
+                    SignalIconButton(Icons.Rounded.FileDownload, "Share filtered timeline", onExport)
                 }
             }
             item { ExposurePanel(c, Modifier.padding(top = 14.dp)) }
             item { SegmentedControl(ChangeFilter.entries.map { it.label }, filter.ordinal, { onFilter(ChangeFilter.entries[it]) }, Modifier.padding(top = 12.dp)) }
-            item { ChangeTimeline(c.events.filtered(filter), now) }
+            timelineRows(c.events, now, filter)
         }
     }
 }

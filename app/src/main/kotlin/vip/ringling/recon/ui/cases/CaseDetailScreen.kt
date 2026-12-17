@@ -80,13 +80,14 @@ data class CaseDetailActions(
     val onExpand: () -> Unit = {},
     val onTags: () -> Unit = {},
     val redacted: Boolean = false,
+    val onShareSummary: () -> Unit = {},
 )
 
 /** Case detail: header, link graph, Targets / Pivots / Notes / Changes tabs. [showChangesInline] renders the timeline on the Changes tab (large screens). */
 @Composable
 fun CaseDetailScreen(
     c: CaseView, tab: CaseTab, actions: CaseDetailActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(),
-    graphHeight: androidx.compose.ui.unit.Dp = 300.dp, showHeader: Boolean = true, showGraph: Boolean = true, changesContent: (@Composable () -> Unit)? = null,
+    graphHeight: androidx.compose.ui.unit.Dp = 300.dp, showHeader: Boolean = true, showGraph: Boolean = true, changesContent: (androidx.compose.foundation.lazy.LazyListScope.() -> Unit)? = null,
 ) {
     val sig = ReconTheme.signal
     LazyColumn(
@@ -131,7 +132,7 @@ fun CaseDetailScreen(
                 items(c.file.notes, key = { it.id }) { n -> NoteRow(n, actions.onDeleteNote) }
             }
             CaseTab.CHANGES -> {
-                if (changesContent != null) item { changesContent() }
+                if (changesContent != null) changesContent()
                 else item { SignalButton("Open changes timeline", actions.onChanges, Modifier.fillMaxWidth(), mono = true) }
             }
         }
@@ -157,7 +158,8 @@ fun CaseHeader(c: CaseView, actions: CaseDetailActions, modifier: Modifier = Mod
                 if (!actions.redacted) {
                     DropdownMenuItem({ Text("Save evidence bundle (ZIP)") }, { exportMenu = false; actions.onSaveEvidence() })
                 }
-                DropdownMenuItem({ Text("Share") }, { exportMenu = false; actions.onShare() })
+                DropdownMenuItem({ Text("Share counts only") }, { exportMenu = false; actions.onShareSummary() })
+                if (!actions.redacted) DropdownMenuItem({ Text("Share full report") }, { exportMenu = false; actions.onShare() })
             }
         }
         Box {

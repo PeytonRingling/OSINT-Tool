@@ -141,7 +141,8 @@ fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modif
                     color = sig.muted, style = ReconType.value.copy(fontSize = 11.sp), modifier = Modifier.padding(start = 6.dp),
                 )
             }
-            if (c.file.tags.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (c.reviewCount > 0 || c.file.tags.isNotEmpty()) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (c.reviewCount > 0) StatusTag("${c.reviewCount} to review", Tone.INFO)
                 c.file.tags.take(5).forEach { StatusTag(it, Tone.MUTED) }
             }
             if (c.status != CaseStatus.AREA && c.status != CaseStatus.UNSCANNED) {

@@ -4,7 +4,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,7 +57,8 @@ fun CaseDetailRoute(
     var dialog by rememberSaveable { mutableStateOf("") }
     val stamp = remember { java.time.LocalDate.now().toString() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    fun report() = if (actions.redacted) redactedCase(c.file.targets.size, c.events.size) else CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)
+    var inlineFilter by rememberSaveable(c.file.id) { mutableStateOf(ChangeFilter.ALL) }
+    fun report() = if (actions.redacted) CaseReport.summary(c.file.targets.size, c.events) else CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)
     fun cover(): PdfWriter.Cover {
         val exposure = vip.ringling.recon.domain.CaseLogic.exposure(c.states)
         val edges = vip.ringling.recon.domain.CaseLogic.edges(c.states.map { it.target }).count { it.kind != vip.ringling.recon.domain.EdgeKind.NONE }
@@ -88,6 +88,7 @@ fun CaseDetailRoute(
             onAddNote = vm::addNote, onDeleteNote = { vm.deleteNote(it.id) },
             onSaveMarkdown = { actions.saveFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
             onSavePdf = { actions.saveFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover())) },
+            onShareSummary = { actions.shareText("Recon case summary", CaseReport.summary(c.file.targets.size, c.events)) },
             onShare = { actions.shareText("Recon case report", report()) },
             onSaveEvidence = { if (!actions.redacted) scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
             onRescan = { onRescan(c.file.targets.map { ScanInput(it.value, it.type) }) },
@@ -104,12 +105,17 @@ fun CaseDetailRoute(
         graphHeight = if (wide) 380.dp else 300.dp,
         changesContent = if (wide) {
             {
-                var filter by rememberSaveable { mutableStateOf(ChangeFilter.ALL) }
-                Column {
-                    ExposurePanel(c)
-                    SegmentedControl(ChangeFilter.entries.map { it.label }, filter.ordinal, { filter = ChangeFilter.entries[it] }, Modifier.padding(top = 12.dp))
-                    ChangeTimeline(c.events.filtered(filter), System.currentTimeMillis())
+                item { ExposurePanel(c) }
+                item {
+                    SegmentedControl(ChangeFilter.entries.map { it.label }, inlineFilter.ordinal,
+                        { inlineFilter = ChangeFilter.entries[it] }, Modifier.padding(top = 12.dp))
                 }
+                item {
+                    androidx.compose.material3.TextButton(onClick = {
+                        actions.shareText("Recon case changes", CaseReport.timeline(c.events.filtered(inlineFilter), actions.redacted))
+                    }) { Text(if (actions.redacted) "Share filtered counts" else "Share filtered timeline") }
+                }
+                timelineRows(c.events, System.currentTimeMillis(), inlineFilter)
             }
         } else null,
     )
@@ -121,10 +127,9 @@ fun CaseTimelineRoute(pad: PaddingValues, actions: ReconActions, onBack: () -> U
     val st by vm.state.collectAsStateWithLifecycle()
     val c = st.case ?: return
     var filter by rememberSaveable { mutableStateOf(ChangeFilter.ALL) }
-    val stamp = remember { java.time.LocalDate.now().toString() }
     CaseTimelineScreen(
         c, filter, { filter = it }, onBack,
-        onExport = { actions.shareText("Recon case changes", if (actions.redacted) redactedCase(c.file.targets.size, c.events.size) else CaseReport.markdown(c.file, c.states, c.events, c.pivots, stamp)) },
+        onExport = { actions.shareText("Recon case changes", CaseReport.timeline(c.events.filtered(filter), actions.redacted)) },
         now = System.currentTimeMillis(), contentPadding = pad,
     )
 }
@@ -151,5 +156,3 @@ fun CasesWorkspace(pad: PaddingValues, newCaseSignal: Int, selectedId: String?, 
         }
     }
 }
-
-private fun redactedCase(targets: Int, scans: Int) = "# Recon case summary\n\n- Targets · $targets\n- Recorded scans · $scans"

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import vip.ringling.recon.ui.cases.timelineRows
 import vip.ringling.recon.domain.isRegistryRecord
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
@@ -277,7 +278,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             vip.ringling.recon.ui.cases.CaseDetailScreen(
                 footprint, if (wide) vip.ringling.recon.ui.cases.CaseTab.CHANGES else vip.ringling.recon.ui.cases.CaseTab.PIVOTS, vip.ringling.recon.ui.cases.CaseDetailActions(), contentPadding = pad,
                 graphHeight = if (wide) 380.dp else 300.dp,
-                changesContent = if (wide) { { androidx.compose.foundation.layout.Column { vip.ringling.recon.ui.cases.ExposurePanel(footprint); vip.ringling.recon.ui.cases.ChangeTimeline(footprint.events, NOW) } } } else null,
+                changesContent = if (wide) { { item { vip.ringling.recon.ui.cases.ExposurePanel(footprint) }; timelineRows(footprint.events, NOW, vip.ringling.recon.ui.cases.ChangeFilter.ALL) } } else null,
             )
         }
         if (wide) androidx.compose.foundation.layout.Row(Modifier.fillMaxSize()) {
@@ -294,6 +295,10 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun case_timeline() = shot("11d_case_changes", tab = Tab.CASES) { _, pad ->
         vip.ringling.recon.ui.cases.CaseTimelineScreen(footprint, vip.ringling.recon.ui.cases.ChangeFilter.ALL, {}, {}, {}, NOW, contentPadding = pad)
+    }
+
+    @Test fun case_review() = shot("11f_case_review", tab = Tab.CASES) { _, pad ->
+        vip.ringling.recon.ui.cases.CaseTimelineScreen(footprint, vip.ringling.recon.ui.cases.ChangeFilter.REVIEW, {}, {}, {}, NOW, contentPadding = pad)
     }
 
     @Test fun case_timeline_worse() = shot("11e_case_changes_worse", tab = Tab.CASES) { _, pad ->

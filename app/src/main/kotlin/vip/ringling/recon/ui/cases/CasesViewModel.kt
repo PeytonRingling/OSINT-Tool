@@ -7,6 +7,9 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -47,11 +50,11 @@ data class CaseView(
 ) {
     val exposure: Int? get() = CaseLogic.exposure(states)
     val status: CaseStatus get() = CaseLogic.status(states)
+    val reviewCount by lazy { CaseChanges.review(events).size }
     val exposed: Int get() = CaseLogic.exposedTotal(states)
 }
 
-internal fun buildCaseView(file: CaseFile, snapshots: List<ScanSnapshot>, findings: (CaseTarget) -> List<Finding>): CaseView {
-    val bySnap = snapshots.groupBy { it.key }
+private fun buildCaseView(file: CaseFile, bySnap: Map<String, List<ScanSnapshot>>, findings: (CaseTarget) -> List<Finding>): CaseView {
     val states = file.targets.map { t -> bySnap[t.key].orEmpty().sortedBy { it.ts }.let { CaseTargetState(t, it.lastOrNull(), it) } }
     return CaseView(
         file, states, CaseLogic.edges(file.targets), CaseLogic.pivots(file.targets, file.targets.associate { it.key to findings(it) }),
@@ -71,11 +74,12 @@ class CasesViewModel @Inject constructor(
 ) : ViewModel() {
     val state: StateFlow<CasesUiState> = combine(repo.cases, snapshots.snapshots, history.records, watch.items) { cases, snaps, records, watches ->
         val latest = records.groupBy { it.input.type to it.input.raw }.mapValues { (_, l) -> l.maxBy { it.timestampMillis }.findings }
+        val bySnap = snaps.groupBy { it.key }
         CasesUiState(
-            cases.map { c -> buildCaseView(c, snaps) { t -> latest[t.type to t.value].orEmpty() } },
+            cases.map { c -> buildCaseView(c, bySnap) { t -> latest[t.type to t.value].orEmpty() } },
             watches.map { w -> WatchItem(w.raw, watch.known(w)?.size ?: -1, w.lastChecked) },
         )
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CasesUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CasesUiState())
 
     fun create(name: String, first: CaseTarget? = null, onCreated: (String) -> Unit = {}) = viewModelScope.launch { onCreated(repo.create(name, first)) }
 
@@ -113,15 +117,23 @@ class CaseDetailViewModel @Inject constructor(
     suspend fun evidenceZip(report: String, now: Long = System.currentTimeMillis()): Pair<String, ByteArray>? {
         val file = repo.cases.first().firstOrNull { it.id == caseId } ?: return null
         val records = history.records.first()
-        val latest = file.targets.mapNotNull { t -> records.filter { it.input.type == t.type && it.input.raw == t.value }.maxByOrNull { it.timestampMillis } }
-        return vip.ringling.recon.domain.EvidenceBundle.fileName(file.name, now) to vip.ringling.recon.domain.EvidenceBundle.build(file.name, report, latest, now)
+        return withContext(Dispatchers.Default) {
+            val byTarget = records.groupBy { it.input.type to it.input.raw }
+            val latest = file.targets.mapNotNull { t -> byTarget[t.type to t.value]?.maxByOrNull { it.timestampMillis } }
+            vip.ringling.recon.domain.EvidenceBundle.fileName(file.name, now) to
+                vip.ringling.recon.domain.EvidenceBundle.build(file.name, report, latest, now)
+        }
     }
     private val tab = MutableStateFlow(CaseTab.TARGETS)
 
-    val state: StateFlow<CaseDetailUiState> = combine(repo.cases, snapshots.snapshots, history.records, tab) { cases, snaps, records, t ->
-        val file = cases.firstOrNull { it.id == caseId } ?: return@combine CaseDetailUiState(null, t)
+    private val detail = combine(repo.cases, snapshots.snapshots, history.records) { cases, snaps, records ->
+        val file = cases.firstOrNull { it.id == caseId } ?: return@combine null
         val latest = records.groupBy { it.input.type to it.input.raw }.mapValues { (_, l) -> l.maxBy { it.timestampMillis }.findings }
-        CaseDetailUiState(buildCaseView(file, snaps) { tg -> latest[tg.type to tg.value].orEmpty() }, t)
+        buildCaseView(file, snaps.groupBy { it.key }) { tg -> latest[tg.type to tg.value].orEmpty() }
+    }.flowOn(Dispatchers.Default)
+
+    val state: StateFlow<CaseDetailUiState> = combine(detail, tab) { view, selected ->
+        CaseDetailUiState(view, selected)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CaseDetailUiState(null, CaseTab.TARGETS))
 
     fun setTab(t: CaseTab) { tab.value = t }
