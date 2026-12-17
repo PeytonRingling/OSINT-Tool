@@ -80,13 +80,20 @@ fun CasesScreen(state: CasesUiState, actions: CasesActions, modifier: Modifier =
                 PageHeader("Dossiers", "Cases") { Text("${state.cases.size.toString().padStart(2, '0')} OPEN", color = sig.muted, style = ReconType.value.copy(fontSize = 12.sp)) }
             }
             item { DashboardPanel(state.cases, options) { options = it } }
+            if (options.shortcuts) item {
+                androidx.compose.foundation.layout.FlowRow {
+                    TextButton(actions.onNewCase) { Text("New case") }
+                    TextButton(actions.onAddWatch) { Text("Add watch") }
+                    TextButton({ focus = CaseFocus.REVIEW; query = "" }) { Text("Needs review") }
+                }
+            }
             if (options.watches) item { WatchlistStrip(state.watches, actions) }
             item { vip.ringling.recon.ui.signal.SegmentedControl(CaseFocus.entries.map { it.label }, focus.ordinal, { focus = CaseFocus.entries[it] }) }
             if (state.cases.size > 1 || query.isNotEmpty()) item { SignalTextField(query, { query = it }, "Search cases, targets, notes, tags", description = "Search cases") }
             if (shown.isEmpty() && (query.isNotBlank() || focus != CaseFocus.ALL)) item {
                 TextButton({ query = ""; focus = CaseFocus.ALL }) { Text("No matches · Clear filters", color = sig.signal) }
             }
-            items(shown, key = { it.file.id }) { c -> CaseCard(c, actions.onOpen, selected = c.file.id == selectedId, compact = compact) }
+            items(shown, key = { it.file.id }) { c -> CaseCard(c, actions.onOpen, selected = c.file.id == selectedId, compact = compact || options.compact, dense = options.compact) }
             item {
                 SignalButton("New case", actions.onNewCase, Modifier.fillMaxWidth().height(56.dp), icon = Icons.Outlined.AddCircleOutline, mono = true, dashed = true)
             }
@@ -123,10 +130,10 @@ private fun WatchlistStrip(items: List<WatchItem>, actions: CasesActions) {
 
 /** Dossier card: folder tab "CASE 01", serif name, target-type icons, exposure bar and a status tag. */
 @Composable
-fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, compact: Boolean = false) {
+fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modifier, selected: Boolean = false, compact: Boolean = false, dense: Boolean = false) {
     val sig = ReconTheme.signal
     val tone = statusTone(c.status)
-    Box(modifier.fillMaxWidth().padding(top = 8.dp)) {
+    Box(modifier.fillMaxWidth().padding(top = if (dense) 2.dp else 8.dp)) {
         Column(
             Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(if (selected) sig.signal.copy(alpha = 0.06f) else sig.panel.copy(alpha = 0.78f))
                 .border(1.dp, if (selected) sig.signal.copy(alpha = 0.5f) else sig.hairline, RoundedCornerShape(10.dp))
@@ -138,7 +145,7 @@ fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modif
                 Text(c.file.name, color = sig.text, style = ReconType.pageTitle.copy(fontSize = if (compact) 26.sp else 30.sp, lineHeight = if (compact) 28.sp else 32.sp, fontStyle = androidx.compose.ui.text.font.FontStyle.Normal), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 StatusTag(c.status.label, tone)
             }
-            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!dense) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 c.file.targets.take(6).forEach { t ->
                     Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(16.dp)) }
                 }

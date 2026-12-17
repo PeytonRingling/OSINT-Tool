@@ -33,7 +33,7 @@ internal fun List<CaseView>.dashboard(query: String, focus: CaseFocus, order: Ca
     }
 }
 
-internal data class DashboardOptions(val order: CaseOrder, val watches: Boolean, val totals: Boolean)
+internal data class DashboardOptions(val order: CaseOrder, val watches: Boolean, val totals: Boolean, val compact: Boolean = false, val shortcuts: Boolean = false)
 
 @Composable
 internal fun rememberDashboard(): MutableState<DashboardOptions> {
@@ -41,7 +41,7 @@ internal fun rememberDashboard(): MutableState<DashboardOptions> {
     val prefs = remember(context) { context.getSharedPreferences("case_dashboard", 0) }
     val options = remember(prefs) {
         val order = CaseOrder.entries.find { it.name == prefs.getString("order", null) } ?: CaseOrder.RECENT
-        mutableStateOf(DashboardOptions(order, prefs.getBoolean("watches", true), prefs.getBoolean("totals", true)))
+        mutableStateOf(DashboardOptions(order, prefs.getBoolean("watches", true), prefs.getBoolean("totals", true), prefs.getBoolean("compact", false), prefs.getBoolean("shortcuts", false)))
     }
     val current = options.value
     LaunchedEffect(current) {
@@ -49,6 +49,8 @@ internal fun rememberDashboard(): MutableState<DashboardOptions> {
             putString("order", current.order.name)
             putBoolean("watches", current.watches)
             putBoolean("totals", current.totals)
+            putBoolean("compact", current.compact)
+            putBoolean("shortcuts", current.shortcuts)
         }
     }
     return options
@@ -64,7 +66,16 @@ internal fun DashboardPanel(cases: List<CaseView>, options: DashboardOptions, up
                 Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.bodyMedium)
             TextButton({ open = !open }) { Text(if (open) "Done" else "Customize", color = sig.signal) }
         }
-        if (open) {
+        androidx.compose.animation.AnimatedVisibility(open) {
+          Column {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Compact case cards", Modifier.weight(1f), color = sig.text)
+                Switch(options.compact, { update(options.copy(compact = it)) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("Quick actions", Modifier.weight(1f), color = sig.text)
+                Switch(options.shortcuts, { update(options.copy(shortcuts = it)) })
+            }
             Text("Sort cases by", color = sig.muted)
             SegmentedControl(CaseOrder.entries.map { it.label }, options.order.ordinal, { update(options.copy(order = CaseOrder.entries[it])) })
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -76,6 +87,7 @@ internal fun DashboardPanel(cases: List<CaseView>, options: DashboardOptions, up
                 Switch(options.watches, { update(options.copy(watches = it)) })
             }
             if (!options.watches) Text("Hidden watches still run.", color = sig.muted)
+          }
         }
     }
 }

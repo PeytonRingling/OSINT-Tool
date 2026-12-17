@@ -2,6 +2,14 @@ package vip.ringling.recon.ui.cases
 
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -149,9 +157,16 @@ fun CasesWorkspace(pad: PaddingValues, newCaseSignal: Int, selectedId: String?, 
     LaunchedEffect(newCaseSignal) { if (newCaseSignal != handledSignal) { handledSignal = newCaseSignal; showNew = true } }
     if (showNew) NewCaseDialog(onDismiss = { showNew = false }, onCreate = { name -> showNew = false; vm.create(name, null, onSelect) })
     if (showWatch) AddWatchDialog(onDismiss = { showWatch = false }, onAdd = { vm.addWatch(it); askNotifications(); showWatch = false })
+    var pane by rememberSaveable { mutableStateOf(280f) }
+    val density = LocalDensity.current.density
     Row(Modifier.fillMaxSize()) {
-        Box(Modifier.width(280.dp).fillMaxSize().border(1.dp, sig.hairline)) {
+        Box(Modifier.width(pane.dp).fillMaxSize().border(1.dp, sig.hairline)) {
             CasesScreen(st, CasesActions(onOpen = { onSelect(it.file.id) }, onNewCase = { showNew = true }, onAddWatch = { showWatch = true }, onRemoveWatch = vm::removeWatch), contentPadding = pad, selectedId = selectedId, compact = true)
+        }
+        Box(Modifier.width(22.dp).fillMaxHeight().semantics { contentDescription = "Drag to resize case list" }
+            .draggable(rememberDraggableState { pane = (pane + it / density).coerceIn(246f, 380f) }, Orientation.Horizontal),
+            contentAlignment = Alignment.Center) {
+            Box(Modifier.width(4.dp).height(54.dp).background(sig.muted))
         }
         Box(Modifier.weight(1f).fillMaxSize()) {
             if (selectedId == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Select a case", color = sig.muted) } else detail()
