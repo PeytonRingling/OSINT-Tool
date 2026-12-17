@@ -10,6 +10,16 @@ phone, IP/network, crypto wallets, GitHub, photo metadata, people (open sources)
 
 Screenshots (phone and Pixel Fold unfolded, dark and light) are in `docs/screenshots/`.
 
+## Organizing cases
+
+On **Cases**, select **Customize** to sort by recent activity, case name or review count. Choose whether to display target totals and the watchlist. Hiding the watchlist leaves scheduled checks running. Use **Review** or **Unscanned** alongside search to narrow the list.
+
+### Private notebook
+
+Inside a case, open **Notes → Private notebook**. Record a source or citation, add the evidence and context, and mark it **Unverified**, **Supported** or **Disputed**. These manual assessments belong to individual entries. They never change a scan's risk score. Search entries by source or text and combine the search with a rating filter.
+
+Notebook entries require the encrypted database and a regular session. They stay separate from ordinary notes and are excluded from reports, evidence ZIPs and all backups. Deleting a case, clearing app data or uninstalling the app permanently removes its notebook. Ordinary notes remain part of full reports and backups.
+
 ## Reviewing and sharing a case
 
 Open **Cases → Changes → Review** to see the latest stored scan per target with increased risk, more exposures or a newly observed finding. A first scan appears only if it has exposures. A newer unchanged scan replaces the earlier flag. Count-only records stay out of Review. This view uses saved snapshots and makes no network requests.

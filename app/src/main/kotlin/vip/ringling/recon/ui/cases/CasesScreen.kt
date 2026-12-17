@@ -66,7 +66,10 @@ fun caseLabel(n: Int) = "Case " + n.toString().padStart(2, '0')
 @Composable
 fun CasesScreen(state: CasesUiState, actions: CasesActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), selectedId: String? = null, compact: Boolean = false) {
     val sig = ReconTheme.signal
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var query by remember { mutableStateOf("") }
+    var options by rememberDashboard()
+    var focus by remember { mutableStateOf(CaseFocus.ALL) }
+    val shown = remember(state.cases, query, focus, options.order) { state.cases.dashboard(query, focus, options.order) }
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.07f), Color.Transparent), radius = 700f))) {
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -76,10 +79,13 @@ fun CasesScreen(state: CasesUiState, actions: CasesActions, modifier: Modifier =
             item {
                 PageHeader("Dossiers", "Cases") { Text("${state.cases.size.toString().padStart(2, '0')} OPEN", color = sig.muted, style = ReconType.value.copy(fontSize = 12.sp)) }
             }
-            item { WatchlistStrip(state.watches, actions) }
-            if (state.cases.size > 1) item { SignalTextField(query, { query = it }, "Search cases, targets, notes, tags", description = "Search cases") }
-            val shown = state.cases.filter { vip.ringling.recon.domain.CaseSearch.matches(it.file, query) }
-            if (shown.isEmpty() && query.isNotBlank()) item { Text("No case matches \"$query\".", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)) }
+            item { DashboardPanel(state.cases, options) { options = it } }
+            if (options.watches) item { WatchlistStrip(state.watches, actions) }
+            item { vip.ringling.recon.ui.signal.SegmentedControl(CaseFocus.entries.map { it.label }, focus.ordinal, { focus = CaseFocus.entries[it] }) }
+            if (state.cases.size > 1 || query.isNotEmpty()) item { SignalTextField(query, { query = it }, "Search cases, targets, notes, tags", description = "Search cases") }
+            if (shown.isEmpty() && (query.isNotBlank() || focus != CaseFocus.ALL)) item {
+                TextButton({ query = ""; focus = CaseFocus.ALL }) { Text("No matches · Clear filters", color = sig.signal) }
+            }
             items(shown, key = { it.file.id }) { c -> CaseCard(c, actions.onOpen, selected = c.file.id == selectedId, compact = compact) }
             item {
                 SignalButton("New case", actions.onNewCase, Modifier.fillMaxWidth().height(56.dp), icon = Icons.Outlined.AddCircleOutline, mono = true, dashed = true)
