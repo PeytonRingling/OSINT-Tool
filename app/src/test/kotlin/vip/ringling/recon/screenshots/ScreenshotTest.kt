@@ -15,6 +15,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isDialog
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.foundation.layout.padding
@@ -230,7 +234,42 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         rule.onNodeWithText("request a review", substring = true).assertDoesNotExist()
     }
 
-    @Test fun area_gate() = shot("06_area_legal_notice", tab = null, content = results(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = zipDone.findings, registryAck = false)))
+    @Test fun area_group_legend_and_list() {
+        val pair = zipDone.findings.filter { it.isRegistryRecord }.take(2)
+        val entries = pair.map { it.copy(geo = pair.first().geo) }
+        var picked: String? = null
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                CompositionLocalProvider(LocalImagesEnabled provides false) {
+                    AreaScreen(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = entries, registryAck = true),
+                        ResultsActions(onSelect = { picked = it.id }), split = device.expanded)
+                }
+            }
+        }
+        val group = rule.onNodeWithContentDescription("Choose from 2 overlapping pins")
+        group.performClick()
+        rule.onNodeWithText("Overlapping pins").assertExists()
+        rule.onNode(hasText(entries.last().title) and hasAnyAncestor(isDialog())).performClick()
+        rule.runOnIdle { check(picked == entries.last().id) }
+        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithText("Hollow pins", substring = true).assertExists()
+        rule.onNodeWithText("Done").performClick()
+        if (!device.expanded) {
+            rule.onNodeWithText("Expand list").performClick()
+            rule.waitForIdle()
+            group.assertDoesNotExist()
+            rule.onNodeWithText("Show map").performClick()
+            group.assertExists()
+        }
+    }
+
+    @Test fun area_gate() {
+        val first = zipDone.findings.first { it.isRegistryRecord }
+        shot("06_area_legal_notice", tab = null, content = results(ResultsUiState(input = zip,
+            statuses = zipDone.statuses, findings = zipDone.findings, registryAck = false, selectedId = first.id)))
+        rule.onNodeWithText(first.title).assertDoesNotExist()
+        rule.onNodeWithText("Open record", ignoreCase = true).assertDoesNotExist()
+    }
 
     @Test fun area_results() = shot("06b_area_results_distance", tab = null, me = GeoPoint(43.6125, -116.2105), content = results(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = zipDone.findings, registryAck = true)))
 

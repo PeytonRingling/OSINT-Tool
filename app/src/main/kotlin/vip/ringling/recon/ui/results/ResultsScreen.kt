@@ -35,6 +35,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.material.icons.outlined.MyLocation
@@ -323,19 +330,25 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
     val sig = ReconTheme.signal
     val me = LocalUserLocation.current
     val records = state.findings.filter { it.isRegistryRecord }
-    val located = records.filter { it.geo != null }
+    val visibleRecords = if (state.registryAck) records else emptyList()
+    val located = visibleRecords.filter { it.geo != null }
     // Address searches ring the searched address at the registry's exact radius; ZIP searches keep the spread-of-records rings.
-    val area = remember(state.findings) { state.findings.searchArea() }
+    val area = remember(state.findings, state.registryAck) { if (state.registryAck) state.findings.searchArea() else null }
     val rings = remember(located, area) {
         area?.let { (c, r) ->
             val far = located.mapNotNull { it.fromSearchMeters }.maxOrNull() ?: 0.0
             c to (r?.let { listOf(it) } ?: listOf(5, 10, 15, 25).map { it * vip.ringling.recon.domain.Geo.METERS_PER_MILE }.filter { it <= maxOf(far * 1.3, 5 * vip.ringling.recon.domain.Geo.METERS_PER_MILE) })
         } ?: vip.ringling.recon.domain.Geo.scanRings(located.map { it.geo!! })
     }
+    var listOnly by rememberSaveable(state.input?.raw) { mutableStateOf(false) }
+    var legend by remember { mutableStateOf(false) }
+    val collapsed = listOnly && state.registryAck && !split
+    androidx.activity.compose.BackHandler(collapsed) { listOnly = false }
+    if (legend) vip.ringling.recon.ui.map.RegistryLegend { legend = false }
     val mapBox: @Composable (Modifier) -> Unit = { mod ->
         Box(mod) {
             TileMap(
-                pins = located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) },
+                registryMarkers = true, pins = located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) },
                 me = me, selectedId = state.selectedId, onPinClick = { p -> located.firstOrNull { it.id == p.id }?.let(actions.onSelect) },
                 modifier = Modifier.fillMaxSize(), clipShape = androidx.compose.ui.graphics.RectangleShape,
                 camera = vip.ringling.recon.domain.MapMemory.camera("area"), ringCenter = rings?.first, ringMeters = rings?.second.orEmpty(),
@@ -350,7 +363,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
                 Box(Modifier.weight(1f))
                 GlassButton(Icons.Rounded.BookmarkAdd, "Pin to case", actions.onPin)
             }
-            if (!split) records.firstOrNull { it.id == state.selectedId }?.let { r ->
+            if (!split) visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
                 RecordPreview(r, me, onOpen = { actions.onOpenFinding(r) }, onClose = actions.onClearSelection, modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 72.dp, bottom = 12.dp))
             }
         }
@@ -360,8 +373,12 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
         Row(modifier.fillMaxSize().background(sig.ground)) {
             mapBox(Modifier.weight(1f).fillMaxSize())
             Column(Modifier.width(320.dp).fillMaxSize().background(sig.panel).border(1.dp, sig.hairline)) {
-                state.findings.firstOrNull { it.id == state.selectedId && it.isRegistryRecord }?.let { r ->
+                visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
                     SelectedFindingCard(r, vip.ringling.recon.data.HandledRepository.keyOf(r) in state.handled, actions.onOpenFinding, actions.onPin, "Open record", Modifier.padding(start = 12.dp, end = 12.dp, top = contentPadding.calculateTopPadding() + 8.dp), onHandled = null)
+                }
+                if (state.registryAck) {
+                    val inset = if (state.selectedId == null) contentPadding.calculateTopPadding() else 0.dp
+                    SignalButton("Map legend", { legend = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = inset))
                 }
                 AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding)
             }
@@ -369,13 +386,18 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
         return
     }
     Column(modifier.fillMaxSize().background(sig.ground)) {
-        mapBox(Modifier.fillMaxWidth().height(mapHeight + contentPadding.calculateTopPadding()))
-        // bottom sheet, overlapping the map by 18dp
+        AnimatedVisibility(!collapsed, enter = expandVertically(expandFrom = Alignment.Top) + fadeIn(),
+            exit = shrinkVertically(shrinkTowards = Alignment.Top) + fadeOut()) {
+            mapBox(Modifier.fillMaxWidth().height(mapHeight + contentPadding.calculateTopPadding()))
+        }
         Column(
-            Modifier.weight(1f).fillMaxWidth().padding(top = 0.dp).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Color(0xFF070A08).let { if (sig.ground.red > 0.5f) sig.panel else it })
+            Modifier.weight(1f).fillMaxWidth().padding(top = if (collapsed) contentPadding.calculateTopPadding() else 0.dp).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Color(0xFF070A08).let { if (sig.ground.red > 0.5f) sig.panel else it })
                 .border(1.dp, sig.signal.copy(alpha = 0.35f), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
         ) {
-            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(sig.ledOff)) }
+            if (state.registryAck) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SignalButton(if (collapsed) "Show map" else "Expand list", { listOnly = !listOnly }, Modifier.weight(1f))
+                SignalButton("Map legend", { legend = true }, Modifier.weight(1f))
+            } else Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(sig.ledOff)) }
             AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding)
         }
     }

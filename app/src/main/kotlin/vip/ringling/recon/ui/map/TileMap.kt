@@ -1,6 +1,7 @@
 package vip.ringling.recon.ui.map
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.border
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -94,6 +95,7 @@ fun TileMap(
     onPinClick: (MapPin) -> Unit,
     modifier: Modifier = Modifier,
     onExpand: (() -> Unit)? = null,
+    registryMarkers: Boolean = false,
     onClose: (() -> Unit)? = null,
     /** True for a full-screen map; false inside a scrolling page, where one finger should scroll the page. */
     oneFingerPan: Boolean = false,
@@ -214,7 +216,7 @@ fun TileMap(
                 }
             }
             fun screen(p: GeoPoint) = Offset((Geo.worldX(p.lng, zoom) - cx + wPx / 2).toFloat(), (Geo.worldY(p.lat, zoom) - cy + hPx / 2).toFloat())
-            pins.forEach { p ->
+            if (!registryMarkers) pins.forEach { p ->
                 val o = screen(p.geo)
                 val selected = p.id == selectedId
                 val size = if (selected) 34.dp else if (p.approximate) 16.dp else if (pins.size > 25) 18.dp else 26.dp
@@ -228,17 +230,19 @@ fun TileMap(
                 )
             }
             me?.let { m ->
-                // Drawn above the pins so it is never hidden by one. Magenta: no registrant pin is magenta (they are azure / coral / mint), so "you" can never be mistaken for a record.
+                // Magenta: no registrant pin is magenta (they are azure / coral / mint), so "you" can never be mistaken for a record.
                 val o = screen(m)
                 val half = with(density) { 22.dp.roundToPx() }
                 Box(
                     Modifier.offset(o.x.roundToInt() - half, o.y.roundToInt() - half).size(44.dp).semantics { contentDescription = "Your location" },
                     contentAlignment = Alignment.Center,
                 ) {
-                    Box(Modifier.size(44.dp).clip(CircleShape).background(YOU_COLOR.copy(alpha = 0.22f)))
+                    Box(Modifier.size(44.dp).clip(CircleShape).background(YOU_COLOR.copy(alpha = 0.22f))
+                        .then(if (registryMarkers) Modifier.border(2.dp, YOU_COLOR, CircleShape) else Modifier))
                     Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White).padding(3.dp).clip(CircleShape).background(YOU_COLOR))
                 }
             }
+            if (registryMarkers) RegistryMarkers(pins, selectedId, onPinClick) { screen(it.geo) }
         }
         val btn = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surface.copy(alpha = 0.88f), contentColor = cs.onSurface)
         Row(Modifier.align(Alignment.TopEnd).padding(controlsPadding).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

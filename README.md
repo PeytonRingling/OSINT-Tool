@@ -33,6 +33,8 @@ Registry results now distinguish partial coverage from a confirmed empty result,
 
 After acknowledging the legal notice, choose **Verify with Idaho** to repeat the lookup on the official state site. The link contains no search details. **Spot an error?** explains where to report a discrepancy. Times use your device’s local time zone.
 
+On the registry map, a number groups pins that overlap at the current zoom. Tap the number to choose a record, including when two records share coordinates. Zoom in to separate nearby pins. A group can span several addresses. Open **Map legend** for the symbols. On phones, **Expand list** gives the results more space. **Show map** or Android Back restores the map. Unfolded screens keep the list beside the map.
+
 ## Reviewing and sharing a case
 
 Open **Cases → Changes → Review** to see the latest stored scan per target with increased risk, more exposures or a newly observed finding. A first scan appears only if it has exposures. A newer unchanged scan replaces the earlier flag. Count-only records stay out of Review. This view uses saved snapshots and makes no network requests.
