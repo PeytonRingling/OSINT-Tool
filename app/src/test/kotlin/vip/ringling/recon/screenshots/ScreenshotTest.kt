@@ -46,6 +46,8 @@ import vip.ringling.recon.ui.components.LocalImagesEnabled
 import vip.ringling.recon.ui.map.FullscreenMapContent
 import vip.ringling.recon.ui.map.LocalMapLayer
 import vip.ringling.recon.ui.map.MapLayerState
+import vip.ringling.recon.ui.map.LocalPinMode
+import vip.ringling.recon.data.settings.PinMode
 import vip.ringling.recon.ui.components.LocalUserLocation
 import vip.ringling.recon.domain.ModuleId
 import vip.ringling.recon.domain.ModuleStatus
@@ -258,22 +260,39 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     @Test fun area_group_legend_and_list() {
         val pair = zipDone.findings.filter { it.isRegistryRecord }.take(2)
         val entries = pair.map { it.copy(geo = pair.first().geo) }
+        val mode = androidx.compose.runtime.mutableStateOf(PinMode.SMART)
         var picked: String? = null
         rule.setContent {
             ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
-                CompositionLocalProvider(LocalImagesEnabled provides false) {
+                CompositionLocalProvider(LocalImagesEnabled provides false, LocalPinMode provides (mode.value to { m: PinMode -> mode.value = m })) {
                     AreaScreen(ResultsUiState(input = zip, statuses = zipDone.statuses, findings = entries, registryAck = true),
                         ResultsActions(onSelect = { picked = it.id }), split = device.expanded)
                 }
             }
         }
         val group = rule.onNodeWithContentDescription("Choose from 2 overlapping pins")
+        group.assertDoesNotExist()
+        val pin = rule.onNodeWithContentDescription(entries.last().title)
+        pin.performClick()
+        rule.onNodeWithContentDescription("Collapse pins").assertExists()
+        rule.waitForIdle()
+        rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/06g_smart_spread.png")
+        pin.performTouchInput { click() }
+        rule.runOnIdle { check(picked == entries.last().id); picked = null }
+        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithText("Classic").performClick()
+        rule.onNodeWithText("Done").performClick()
+        pin.performClick()
+        rule.runOnIdle { check(picked == entries.last().id); picked = null }
+        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithText("Grouped").performClick()
+        rule.onNodeWithText("Done").performClick()
         group.performClick()
         rule.onNodeWithText("Overlapping pins").assertExists()
         rule.onNode(hasText(entries.last().title) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { check(picked == entries.last().id) }
         rule.onNodeWithText("Map legend").performClick()
-        rule.onNodeWithText("Hollow pins", substring = true).assertExists()
+        rule.onNodeWithText("Smart spread").assertExists()
         rule.onNodeWithText("Done").performClick()
         if (!device.expanded) {
             rule.onNodeWithText("Expand list").performClick()
@@ -282,6 +301,23 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             rule.onNodeWithText("Show map").performClick()
             group.assertExists()
         }
+    }
+
+    @Test fun area_fullscreen_panel() {
+        rule.setContent {
+            ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
+                CompositionLocalProvider(LocalImagesEnabled provides false) {
+                    AreaScreen(ResultsUiState(input = zip, findings = zipDone.findings, registryAck = true, selectedId = zipDone.findings.first { it.isRegistryRecord }.id),
+                        ResultsActions(), split = device.expanded)
+                }
+            }
+        }
+        val expand = rule.onNodeWithContentDescription("Expand map to full screen")
+        expand.performTouchInput { click() }
+        rule.onNodeWithText("Results (12)").performClick()
+        rule.onNodeWithText("Hide results").performClick()
+        rule.onNodeWithContentDescription("Close full screen map").performClick()
+        expand.assertExists()
     }
 
     @Test fun area_gate() {
@@ -305,7 +341,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun registry_fullscreen_map_satellite_selected() = shot("06d_registry_fullscreen_map", tab = null, me = GeoPoint(43.6125, -116.2105)) { _, _ ->
         androidx.compose.runtime.CompositionLocalProvider(LocalMapLayer provides MapLayerState(true) {}) {
-            FullscreenMapContent(zipDone.findings, GeoPoint(43.6125, -116.2105), "REGISTRY-ID-1", onDismiss = {}, onOpen = {})
+            FullscreenMapContent(zipDone.findings.filter { it.isRegistryRecord }, GeoPoint(43.6125, -116.2105), "REGISTRY-ID-1", onDismiss = {}, onOpen = {})
         }
     }
 

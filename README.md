@@ -33,7 +33,9 @@ Registry results now distinguish partial coverage from a confirmed empty result,
 
 After acknowledging the legal notice, choose **Verify with Idaho** to repeat the lookup on the official state site. The link contains no search details. **Spot an error?** explains where to report a discrepancy. Times use your device’s local time zone.
 
-On the registry map, a number groups pins that overlap at the current zoom. Tap the number to choose a record, including when two records share coordinates. Zoom in to separate nearby pins. A group can span several addresses. Open **Map legend** for the symbols. On phones, **Expand list** gives the results more space. **Show map** or Android Back restores the map. Unfolded screens keep the list beside the map.
+**Map legend → Pin display** saves your preferred registry view. **Smart spread** starts with individual pins. Tap an overlap to spread nearby pins, then tap a pin to select it. Thin lines connect pins to their original map positions. Large sets open a list. **Classic** keeps every pin fixed. **Grouped** shows numbered clusters. Pins that overlap at one zoom level can represent different addresses.
+
+Use the full-screen icon beside the map layer switch to expand the map. Tap **Results** to show or hide the list. Tap a row to select it, or use its arrow for details. On phones, **Expand list** gives the regular results view more space. Unfolded screens keep the list beside the map.
 
 The top map control switches between OpenStreetMap streets and Esri satellite imagery. The choice applies across maps. If the background fails to load, the registry list and pins still work. Street requests identify Recon and its version, and the tile provider can see the viewed area. Recon keeps up to 12 MiB of street tile data in memory, observes HTTP expiry and revalidates stale tiles when possible. Closing the app process clears this cache. Registry photos stay separate.
 

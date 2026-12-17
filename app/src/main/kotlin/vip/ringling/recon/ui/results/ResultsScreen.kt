@@ -26,6 +26,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.FileDownload
@@ -345,6 +346,12 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
     val collapsed = listOnly && state.registryAck && !split
     androidx.activity.compose.BackHandler(collapsed) { listOnly = false }
     if (legend) vip.ringling.recon.ui.map.RegistryLegend { legend = false }
+    var fullMap by rememberSaveable(state.input?.raw) { mutableStateOf(false) }
+    if (fullMap && state.registryAck) {
+        vip.ringling.recon.ui.map.FullscreenMap(visibleRecords, me, state.selectedId,
+            onDismiss = { fullMap = false }, onOpen = { fullMap = false; actions.onOpenFinding(it) })
+        return
+    }
     val mapBox: @Composable (Modifier) -> Unit = { mod ->
         Box(mod) {
             TileMap(
@@ -357,10 +364,10 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
             Row(Modifier.padding(top = contentPadding.calculateTopPadding() + 8.dp, start = 16.dp, end = 16.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 GlassButton(Icons.Rounded.ArrowBack, "Back to radar", actions.onBack)
                 Row(
-                    Modifier.height(48.dp).clip(RoundedCornerShape(10.dp)).background(sig.ground.copy(alpha = 0.78f)).border(1.dp, sig.line, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp),
+                    Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(10.dp)).background(sig.ground.copy(alpha = 0.78f)).border(1.dp, sig.line, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) { SignalLabel(if (state.input?.type == vip.ringling.recon.domain.InputType.ADDRESS) "Address" else "ZIP"); Text(state.input?.raw.orEmpty(), color = sig.text, style = ReconType.value.copy(fontSize = 14.sp)) }
-                Box(Modifier.weight(1f))
+                ) { SignalLabel(if (state.input?.type == vip.ringling.recon.domain.InputType.ADDRESS) "Address" else "ZIP"); Text(state.input?.raw.orEmpty(), color = sig.text, style = ReconType.value.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                if (state.registryAck) GlassButton(Icons.Rounded.Fullscreen, "Expand map to full screen") { fullMap = true }
                 GlassButton(Icons.Rounded.BookmarkAdd, "Pin to case", actions.onPin)
             }
             if (!split) visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
