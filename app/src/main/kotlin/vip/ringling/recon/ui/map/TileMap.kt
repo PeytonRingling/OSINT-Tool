@@ -255,7 +255,7 @@ fun TileMap(
                     Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White).padding(3.dp).clip(CircleShape).background(YOU_COLOR))
                 }
             }
-            if (registryMarkers) RegistryMarkers(pins, selectedId, onPinClick) { screen(it.geo) }
+            if (registryMarkers) RegistryMarkers(pins, selectedId, onPinClick, wPx.toFloat(), hPx.toFloat(), with(density) { controlsPadding.calculateTopPadding().toPx() }) { screen(it.geo) }
         }
         val btn = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surface.copy(alpha = 0.88f), contentColor = cs.onSurface)
         // Lay out the touch targets together. Independent top/center anchors overlap with insets.

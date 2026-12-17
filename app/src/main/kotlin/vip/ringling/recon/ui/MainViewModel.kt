@@ -62,6 +62,7 @@ class MainViewModel @Inject constructor(
     fun rescanAll(inputs: List<vip.ringling.recon.domain.ScanInput>) = controller.rescanAll(inputs)
     fun dismissBatch() = controller.dismissBatch()
     fun cancelBatch() = controller.cancelBatch()
+    fun setPinMode(mode: vip.ringling.recon.data.settings.PinMode) { viewModelScope.launch { settingsRepo.setPinMode(mode) } }
     fun setMapSatellite(on: Boolean) { viewModelScope.launch { settingsRepo.setMapSatellite(on) } }
     val me: StateFlow<GeoPoint?> = userLocation.location
     fun hasLocationPermission() = userLocation.hasPermission()

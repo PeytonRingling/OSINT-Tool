@@ -30,6 +30,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val themeKey = stringPreferencesKey("theme")
     private val dynamicKey = booleanPreferencesKey("dynamic")
     private val hapticsKey = booleanPreferencesKey("haptics")
+    private val pinModeKey = stringPreferencesKey("registry_pin_mode")
     private val satelliteKey = booleanPreferencesKey("map_satellite")
     private val proxyModeKey = stringPreferencesKey("proxy_mode")
     private val proxyHostKey = stringPreferencesKey("proxy_host")
@@ -55,6 +56,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             themeMode = p[themeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             dynamicColor = p[dynamicKey] ?: false,
             haptics = p[hapticsKey] ?: true,
+            pinMode = PinMode.entries.firstOrNull { it.name == p[pinModeKey] } ?: PinMode.SMART,
             mapSatellite = p[satelliteKey] ?: false,
             proxyMode = p[proxyModeKey]?.let { runCatching { ProxyMode.valueOf(it) }.getOrNull() } ?: ProxyMode.OFF,
             proxyHost = p[proxyHostKey].orEmpty(),
@@ -82,6 +84,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setTheme(mode: ThemeMode) = context.store.edit { it[themeKey] = mode.name }
     suspend fun setDynamic(on: Boolean) = context.store.edit { it[dynamicKey] = on }
     suspend fun setHaptics(on: Boolean) = context.store.edit { it[hapticsKey] = on }
+    suspend fun setPinMode(mode: PinMode) = context.store.edit { it[pinModeKey] = mode.name }
     suspend fun setMapSatellite(on: Boolean) = context.store.edit { it[satelliteKey] = on }
     suspend fun setProxyMode(m: ProxyMode) = context.store.edit { it[proxyModeKey] = m.name }
     suspend fun setProxyHost(h: String) = context.store.edit { it[proxyHostKey] = h }
