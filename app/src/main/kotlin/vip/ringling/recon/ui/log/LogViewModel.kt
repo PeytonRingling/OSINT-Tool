@@ -5,17 +5,25 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vip.ringling.recon.data.HistoryRepository
 import vip.ringling.recon.data.SnapshotRepository
+import vip.ringling.recon.domain.LogHits
 import vip.ringling.recon.domain.LogMath
+import vip.ringling.recon.domain.LogSearch
 import vip.ringling.recon.domain.LogTarget
 import vip.ringling.recon.domain.ScanSnapshot
 
@@ -30,6 +38,8 @@ data class LogUiState(
     /** Number of scans a Clear all can still bring back (kept in memory only until the app closes or something new is saved). */
     val undoCount: Int = 0,
     val checkup: vip.ringling.recon.domain.Checkup? = null,
+    /** Matches inside saved results for the text in the search box. */
+    val hits: LogHits = LogHits(),
 ) {
     val scanCount: Int get() = scans.size
 }
@@ -47,8 +57,15 @@ class LogViewModel @Inject constructor(
     private var backup: Pair<List<vip.ringling.recon.domain.ScanRecord>, List<ScanSnapshot>>? = null
     private val undo = MutableStateFlow(0)
 
-    val state: StateFlow<LogUiState> = combine(snapshots.snapshots, mode, undo, plan.checkup) { snaps, m, u, checkup ->
-        LogUiState(LogMath.targets(snaps), snaps.sortedByDescending { it.ts }, m, undoCount = if (snaps.isEmpty()) u else 0, now = System.currentTimeMillis(), checkup = checkup)
+    private val query = MutableStateFlow("")
+    /** The saved results are only read while something is typed. */
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
+    private val hits = query.debounce { if (it.isEmpty()) 0L else 200L }.flatMapLatest { q -> if (q.length < LogSearch.MIN) flowOf(LogHits(q)) else history.records.map { LogSearch.find(it, q) } }
+
+    fun search(text: String) { query.value = text.trim().lowercase() }
+
+    val state: StateFlow<LogUiState> = combine(snapshots.snapshots, mode, undo, plan.checkup, hits) { snaps, m, u, checkup, h ->
+        LogUiState(LogMath.targets(snaps), snaps.sortedByDescending { it.ts }, m, undoCount = if (snaps.isEmpty()) u else 0, now = System.currentTimeMillis(), checkup = checkup, hits = h)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogUiState())
 
     fun setMode(m: LogMode) { mode.value = m }
