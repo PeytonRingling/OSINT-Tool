@@ -68,6 +68,7 @@ import vip.ringling.recon.domain.GeoPoint
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.ModuleId
 import vip.ringling.recon.domain.ModuleStatus
+import vip.ringling.recon.domain.registryRecord
 import vip.ringling.recon.domain.RiskScore
 import vip.ringling.recon.domain.Severity
 import vip.ringling.recon.domain.isRegistryRecord
@@ -613,8 +614,9 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
                 Text(if (expanded) "Hide details" else "Show details")
             }
             androidx.compose.animation.AnimatedVisibility(expanded) {
-                Text(f.detail.substringAfter('\n'), Modifier.padding(bottom = 12.dp), color = sig.text,
-                    style = MaterialTheme.typography.bodyMedium)
+                val record = remember(f) { f.registryRecord() }
+                if (record != null) vip.ringling.recon.ui.detail.RegistryRecordSummary(record, Modifier.padding(bottom = 14.dp))
+                else Text(f.detail.substringAfter('\n'), Modifier.padding(bottom = 12.dp), color = sig.text, style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
