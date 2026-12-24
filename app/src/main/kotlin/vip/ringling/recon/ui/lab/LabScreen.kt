@@ -27,7 +27,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.Message
+import androidx.compose.material.icons.outlined.Code
+import androidx.compose.material.icons.outlined.Email
+import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.QrCode
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.selected
@@ -55,13 +65,16 @@ import vip.ringling.recon.ui.signal.Tone
 import vip.ringling.recon.ui.theme.ReconTheme
 import vip.ringling.recon.ui.theme.ReconType
 
-private val tools = listOf("Headers", "Message", "Link", "QR", "Decode", "Password")
+private val tools = listOf(
+    "Headers" to Icons.Outlined.Email, "Message" to Icons.AutoMirrored.Outlined.Message, "Link" to Icons.Outlined.Link,
+    "QR" to Icons.Outlined.QrCode, "Decode" to Icons.Outlined.Code, "Password" to Icons.Outlined.Key,
+)
 
 /** The Lab tab: small one-shot tools that answer "is this message / link / password safe?" without creating a scan. */
 @Composable
-fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = Modifier, incomingLink: String? = null, onIncomingUsed: () -> Unit = {}, contentPadding: PaddingValues = PaddingValues()) {
+fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = Modifier, incomingLink: String? = null, onIncomingUsed: () -> Unit = {}, contentPadding: PaddingValues = PaddingValues(), initialTool: Int = 0, initialMessage: String = "") {
     val sig = ReconTheme.signal
-    var tool by rememberSaveable { mutableStateOf(0) }
+    var tool by rememberSaveable { mutableStateOf(initialTool) }
     var prefill by remember { mutableStateOf<String?>(null) }
     var typed by remember { mutableStateOf<String?>(null) }     // a link from another app: shown in the box, but followed only when the user taps
     // A link shared into Recon from another app is inspected here.
@@ -70,14 +83,11 @@ fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = 
         modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            SignalLabel("Lab")
-            Text("Check a message, a link or a password", color = sig.text, style = MaterialTheme.typography.titleMedium)
-        }
+        vip.ringling.recon.ui.signal.PageHeader("Nothing here is saved", "Lab")
         ToolChips(tools, tool) { tool = it }
         when (tool) {
             0 -> HeaderTool(onPivot)
-            1 -> MessageTool { prefill = it; tool = 2 }
+            1 -> MessageTool(initialMessage) { prefill = it; tool = 2 }
             2 -> LinkTool(vm, onPivot, prefill, initialUrl = typed, onPrefillUsed = { prefill = null; typed = null })
             3 -> QrTool { prefill = it; tool = 2 }
             4 -> DecodeTool()
@@ -89,9 +99,16 @@ fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = 
 @Composable
 private fun MultiLineField(value: String, onChange: (String) -> Unit, placeholder: String) {
     val sig = ReconTheme.signal
-    Box(Modifier.fillMaxWidth().heightIn(min = 140.dp, max = 260.dp).clip(RoundedCornerShape(10.dp)).background(sig.panel).border(1.dp, sig.signal.copy(alpha = 0.4f), RoundedCornerShape(10.dp)).padding(14.dp)) {
-        if (value.isEmpty()) Text(placeholder, color = sig.muted, style = ReconType.value.copy(fontSize = 13.sp))
-        BasicTextField(value, onChange, Modifier.fillMaxWidth(), textStyle = ReconType.value.copy(fontSize = 12.sp, color = sig.text), cursorBrush = SolidColor(sig.signal))
+    val clipboard = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(sig.panel).border(1.dp, sig.line, RoundedCornerShape(10.dp))) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 104.dp, max = 220.dp).padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
+            if (value.isEmpty()) Text(placeholder, color = sig.muted, style = ReconType.value.copy(fontSize = 13.sp))
+            BasicTextField(value, onChange, Modifier.fillMaxWidth().heightIn(min = 90.dp).semantics { contentDescription = placeholder }, textStyle = ReconType.value.copy(fontSize = 12.sp, color = sig.text), cursorBrush = SolidColor(sig.signal))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
+            if (value.isNotEmpty()) TextButton({ onChange("") }, Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            TextButton({ clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onChange) }, Modifier.heightIn(min = 48.dp)) { Text("Paste") }
+        }
     }
 }
 
@@ -198,9 +215,9 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
         }
     }
     androidx.compose.runtime.LaunchedEffect(prefill, initialUrl) { (prefill ?: initialUrl)?.let { setLink(it); onPrefillUsed() } }
-    if (url.isNotBlank()) Text(localPreview(url), color = sig.text)
     Text("Follows the link's redirects to show where it really ends up. Recon contacts the link (through your Tor/proxy setting if on) but never loads the page.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     SignalTextField(url, { setLink(it) }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+    if (url.isNotBlank()) Text(localPreview(url), color = sig.text, style = MaterialTheme.typography.bodyMedium)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         SignalButton("Check domain only", { run { checkDomain(url) } }, Modifier.weight(1f), enabled = url.isNotBlank() && !checking && !busy, mono = true)
         SignalButton(if (busy) "Following…" else "Follow link", { followLink() }, Modifier.weight(1f), filled = true, enabled = url.isNotBlank() && !busy)
@@ -212,7 +229,7 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SignalLabel("VirusTotal")
                 vtFlags?.sortedBy { -it.severity.ordinal }?.forEach { FlagRow(it) }
-                if (!hasVt) Text("Add a free VirusTotal key under System → API keys to see what ~70 security engines say about this domain here. Without one you can open the report in your browser.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                if (!hasVt) Text("Add a free VirusTotal key under System → Sources to see what ~70 security engines say about this domain here. Without one you can open the report in your browser.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
                 SignalButton("Open domain report on VirusTotal", { vip.ringling.recon.ui.LinkOpener.openOrCopy(ctx, vip.ringling.recon.data.lab.VirusTotal.domainPage(host))?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() } }, Modifier.fillMaxWidth(), mono = true)
                 val full = result?.chain?.lastOrNull() ?: LinkTracerNormalize(url)
                 if (hasVt) {
@@ -269,32 +286,34 @@ private fun PasswordTool(vm: LabViewModel) {
 
 /** All tools at once, in a grid (no sideways scrolling): three per row. */
 @Composable
-private fun ToolChips(options: List<String>, selected: Int, onSelect: (Int) -> Unit) {
+private fun ToolChips(options: List<Pair<String, androidx.compose.ui.graphics.vector.ImageVector>>, selected: Int, onSelect: (Int) -> Unit) {
     val sig = ReconTheme.signal
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.chunked(3).forEachIndexed { row, group ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                group.forEachIndexed { col, label ->
+                group.forEachIndexed { col, (label, icon) ->
                     val i = row * 3 + col
                     val on = i == selected
-                    Box(
-                        Modifier.weight(1f).heightIn(min = 48.dp).clip(RoundedCornerShape(10.dp)).background(if (on) sig.signal else androidx.compose.ui.graphics.Color.Transparent)
-                            .border(1.dp, if (on) sig.signal else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp))
-                            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = label) { onSelect(i) }.semantics { this.selected = on },
-                        contentAlignment = Alignment.Center,
-                    ) { Text(label.uppercase(), color = if (on) sig.onSignal else sig.muted, style = ReconType.button.copy(fontSize = 11.sp), maxLines = 1) }
+                    Column(
+                        Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp)).background(if (on) sig.signal.copy(alpha = 0.10f) else sig.panel.copy(alpha = 0.78f))
+                            .border(1.dp, if (on) sig.signal else sig.line, RoundedCornerShape(10.dp))
+                            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = label) { onSelect(i) }.semantics { this.selected = on }.padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+                    ) {
+                        androidx.compose.material3.Icon(icon, null, tint = if (on) sig.signal else sig.muted, modifier = Modifier.size(18.dp))
+                        SignalLabel(label, color = if (on) sig.signal else sig.text, small = true)
+                    }
                 }
-                repeat(3 - group.size) { Box(Modifier.weight(1f)) }
             }
         }
     }
 }
 
 @Composable
-private fun MessageTool(onInspectLink: (String) -> Unit) {
+private fun MessageTool(initial: String, onInspectLink: (String) -> Unit) {
     val sig = ReconTheme.signal
-    var raw by rememberSaveable { mutableStateOf("") }
-    var run by rememberSaveable { mutableStateOf(false) }
+    var raw by rememberSaveable { mutableStateOf(initial) }
+    var run by rememberSaveable { mutableStateOf(initial.isNotBlank()) }
     val r = remember(raw, run) { if (run) vip.ringling.recon.domain.ScamCheck.analyze(raw) else null }
     Text("Paste a suspicious text, e-mail or chat message. It is checked for the usual scam cues on this phone: nothing is sent or saved.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     MultiLineField(raw, { raw = it; run = false }, "Paste the message here")
@@ -362,7 +381,7 @@ private fun QrTool(onInspectLink: (String) -> Unit) {
             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SignalLabel("Decoded")
                 Text(t, color = sig.text, style = ReconType.value.copy(fontSize = 13.sp))
-                Text(localPreview(t), color = sig.muted)
+                Text(localPreview(t), color = sig.muted, style = MaterialTheme.typography.bodySmall)
                 if (vip.ringling.recon.data.lab.LinkTracer.normalize(t) != null && (t.startsWith("http", true) || '.' in t)) SignalButton("Inspect this link", { onInspectLink(t) }, Modifier.fillMaxWidth(), filled = true)
             }
         }

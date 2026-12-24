@@ -17,8 +17,8 @@ internal fun HealthPanel() {
     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         SignalButton(if (open) "Hide source health" else "Source health & activity", { open = !open }, Modifier.fillMaxWidth())
         if (open) {
-            Text("Observed this session · no extra requests. HTTP counts cover the shared lookup and image clients. A completed module can still have partial results.", color = sig.muted)
-            if (stats.isEmpty()) Text("No activity observed yet.", color = sig.text)
+            Text("Observed this session · no extra requests. HTTP counts cover the shared lookup and image clients. A completed module can still have partial results.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            if (stats.isEmpty()) Text("No activity observed yet.", color = sig.text, style = MaterialTheme.typography.bodyMedium)
             stats.entries.sortedByDescending { it.value.time }.forEach { (name, item) ->
                 Text(name, color = sig.text, style = MaterialTheme.typography.titleSmall)
                 Text("${item.last} · ${item.duration} ms · ${java.time.Instant.ofEpochMilli(item.time).toString().take(19)} UTC\n${item.count} observed · ${item.issues} exceptions or HTTP errors",

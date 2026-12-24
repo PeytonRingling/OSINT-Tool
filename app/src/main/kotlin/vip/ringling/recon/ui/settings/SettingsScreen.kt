@@ -108,7 +108,10 @@ data class SettingsActions(
     val onTestRoute: suspend () -> vip.ringling.recon.data.net.RouteResult = { vip.ringling.recon.data.net.RouteResult.Failed("not available") },
 )
 
-/** "System": status panel, privacy & network, display, API keys (status list that expands to edit), updates, data and about. */
+/** The parts of the System page, in tab order. */
+enum class SysPart(val label: String) { PRIVACY("Privacy"), SOURCES("Sources"), DATA("Data"), APP("App") }
+
+/** "System": one short page per part. The header and the tabs stay put while a part scrolls. */
 @Composable
 fun SettingsScreen(
     state: SettingsUiState,
@@ -116,23 +119,44 @@ fun SettingsScreen(
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(),
     initiallyExpandedKey: ApiKeyId? = null,
+    /** A part another screen asked for (a reminder, the update notice); [onOpened] is called once it is showing. */
+    openPart: SysPart? = null,
+    onOpened: () -> Unit = {},
+    initialPart: SysPart = if (initiallyExpandedKey != null) SysPart.SOURCES else SysPart.PRIVACY,
 ) {
     val sig = ReconTheme.signal
+    var index by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableIntStateOf(initialPart.ordinal) }
+    val part = SysPart.entries[index]
+    androidx.compose.runtime.LaunchedEffect(openPart) { if (openPart != null) { index = openPart.ordinal; onOpened() } }
     BoxWithConstraints(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.06f), Color.Transparent), radius = 700f))) {
         val wide = maxWidth >= 700.dp
-        val pad = PaddingValues(top = contentPadding.calculateTopPadding() + 24.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(pad)) {
+        Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding() + 8.dp, start = 16.dp, end = 16.dp)) {
             PageHeader("Configuration", "System") {
                 Text("v${state.versionName}\nBUILD ${state.installedBuild}", color = sig.muted, textAlign = TextAlign.End, style = ReconType.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.08.sp))
             }
-            StatusPanel(state, Modifier.padding(top = 12.dp))
-            if (wide) {
-                Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                    Column(Modifier.weight(1f)) { PrivacySection(state, actions); DisplaySection(state, actions) }
-                    Column(Modifier.weight(1f)) { SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state) }
+            SegmentedControl(SysPart.entries.map { it.label }, index, { index = it }, Modifier.padding(top = 12.dp, bottom = 4.dp))
+            androidx.compose.runtime.key(part) {
+                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
+                    (state.update as? UpdateState.Available)?.takeIf { part != SysPart.APP }?.let { u ->
+                        HairPanel(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                            Row(Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 6.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Text("Build ${u.info.build} is available", Modifier.weight(1f), color = sig.signal, style = MaterialTheme.typography.titleSmall)
+                                SignalButton("View", { index = SysPart.APP.ordinal }, mono = true)
+                            }
+                        }
+                    }
+                    if (part == SysPart.PRIVACY) StatusPanel(state, Modifier.padding(top = 8.dp))
+                    val first: @Composable () -> Unit
+                    val second: @Composable () -> Unit
+                    when (part) {
+                        SysPart.PRIVACY -> { first = { PrivacyCheckSection(state, actions); RoutingSection(state, actions) }; second = { ProtectionSection(state, actions); LockSection(state, actions) } }
+                        SysPart.SOURCES -> { first = { KeysSection(state, actions, initiallyExpandedKey) }; second = { SourcesSection(actions) } }
+                        SysPart.DATA -> { first = { StorageSection(state); BackupSection(state, actions) }; second = { ScansSection(state, actions); ResetSection(actions) } }
+                        SysPart.APP -> { first = { UpdatesSection(state, actions); DisplaySection(state, actions) }; second = { AboutSection(state) } }
+                    }
+                    if (wide) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) { Column(Modifier.weight(1f)) { first() }; Column(Modifier.weight(1f)) { second() } }
+                    else { first(); second() }
                 }
-            } else {
-                PrivacySection(state, actions); DisplaySection(state, actions); SourcesSection(actions); KeysSection(state, actions, initiallyExpandedKey); UpdatesSection(state, actions); DataSection(state, actions); AboutSection(state)
             }
         }
     }
@@ -168,7 +192,7 @@ private fun SysSection(title: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun Divider() = Row(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f))) {}
+private fun Divider() = Row(Modifier.fillMaxWidth().height(1.dp).background(ReconTheme.signal.hairline)) {}
 
 @Composable
 private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChange: (Boolean) -> Unit) {
@@ -183,12 +207,13 @@ private fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChang
 }
 
 @Composable
-private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
+private fun PrivacyCheckSection(state: SettingsUiState, a: SettingsActions) = SysSection("Privacy check") { PrivacyCheckPanel(state, a) }
+
+@Composable
+private fun RoutingSection(state: SettingsUiState, a: SettingsActions) {
     val sig = ReconTheme.signal
     val modes = ProxyMode.entries
-    SysSection("Privacy & network") {
-        PrivacyCheckPanel(state, a)
-        Divider()
+    SysSection("Network") {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Route lookups through a proxy", color = sig.text, style = MaterialTheme.typography.titleSmall)
             SegmentedControl(modes.map { it.label.substringBefore(" (").let { l -> if (l == "Custom SOCKS5") "Custom" else l } }, state.settings.proxyMode.ordinal, { a.onProxyMode(modes[it]) })
@@ -203,12 +228,17 @@ private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
             }
             RouteTestRow(state.settings.proxyMode, a.onTestRoute)
         }
-        Divider()
-        SwitchRow("OPSEC mode", "Never contact a target's own server from your address: photos load only when tapped, links open only in Tor Browser (or are copied), and the link inspector needs Tor or a proxy.", state.settings.opsec, a.onOpsec)
+    }
+}
+
+@Composable
+private fun ProtectionSection(state: SettingsUiState, a: SettingsActions) {
+    SysSection("While you search") {
+        SwitchRow("OPSEC mode", "Never contact a target's own server from your address. Photos load when tapped, links open only in Tor Browser (or are copied), and the link inspector needs Tor or a proxy.", state.settings.opsec, a.onOpsec)
         Divider()
         val temporary by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
         var ending by remember { mutableStateOf(false) }
-        SwitchRow("Temporary session", "New foreground scans are not saved. Cases stay in memory until you end the session or the process exits. Saved history, exports, settings and scheduled work are separate.", temporary != null) {
+        SwitchRow("Temporary session", "New scans aren't saved, and cases stay in memory until you end the session or Recon closes. Saved history, settings and scheduled work aren't affected.", temporary != null) {
             if (it) a.onTemporary(true) else ending = true
         }
         if (ending) AlertDialog(
@@ -218,13 +248,23 @@ private fun PrivacySection(state: SettingsUiState, a: SettingsActions) {
             confirmButton = { TextButton(onClick = { ending = false; a.onTemporary(false) }) { Text("Discard and end") } },
             dismissButton = { TextButton(onClick = { ending = false }) { Text("Cancel") } },
         )
-        SwitchRow("Redact reports", "Share counts and severity only. Names, results, notes and links are omitted. Evidence archives require full reports. Backups remain complete.", state.settings.redactReports, a.onRedaction)
+        Divider()
+        SwitchRow("Redact reports", "Reports show counts and severity only, without names, results, notes or links. Evidence bundles need full reports, and backups stay complete.", state.settings.redactReports, a.onRedaction)
+    }
+}
+
+@Composable
+private fun LockSection(state: SettingsUiState, a: SettingsActions) {
+    SysSection("On this phone") {
         SwitchRow("App lock", "Fingerprint, face or PIN. Hides Recon from recents.", state.settings.appLock, a.onAppLock)
         if (state.settings.appLock) {
-            Text("Require unlock after leaving Recon")
-            val delays = listOf(0, 30, 60, 300)
-            SegmentedControl(listOf("Now", "30 s", "1 min", "5 min"), delays.indexOf(state.settings.lockSeconds).coerceAtLeast(0), { a.onLockDelay(delays[it]) })
-            SwitchRow("Show widget score while locked", "Allow the home screen to display the saved risk score.", state.settings.allowLockedWidget, a.onWidget)
+            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Lock again after leaving", color = ReconTheme.signal.muted, style = MaterialTheme.typography.bodySmall)
+                val delays = listOf(0, 30, 60, 300)
+                SegmentedControl(listOf("Now", "30 s", "1 min", "5 min"), delays.indexOf(state.settings.lockSeconds).coerceAtLeast(0), { a.onLockDelay(delays[it]) })
+            }
+            Divider()
+            SwitchRow("Show widget score while locked", "Let the home screen show the saved risk score.", state.settings.allowLockedWidget, a.onWidget)
         }
         Divider()
         SwitchRow(
@@ -243,7 +283,7 @@ private fun PrivacyCheckPanel(state: SettingsUiState, a: SettingsActions) {
     val open = items.count { !it.ok }
     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Privacy check", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
+            Text(if (open == 0) "Nothing weakens your privacy" else "Worth fixing", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
             StatusTag(if (open == 0) "All clear" else "$open to review", if (open == 0) Tone.SAFE else Tone.ALERT)
         }
         items.forEach { item ->
@@ -301,7 +341,6 @@ private fun DisplaySection(state: SettingsUiState, a: SettingsActions) {
 private fun SourcesSection(a: SettingsActions) {
     val sig = ReconTheme.signal
     SysSection("Sources") {
-        HealthPanel()
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Username sites", color = sig.text, style = MaterialTheme.typography.titleSmall)
@@ -309,6 +348,8 @@ private fun SourcesSection(a: SettingsActions) {
             }
             SignalButton("Manage", a.onSites, mono = true)
         }
+        Divider()
+        HealthPanel()
     }
 }
 
@@ -329,7 +370,7 @@ private fun KeysSection(state: SettingsUiState, a: SettingsActions, initiallyExp
                     Led(set, tone = Tone.SAFE)
                     Column(Modifier.weight(1f)) {
                         Text(id.label, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(id.hint.substringBefore(".").substringBefore(":").take(60), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(id.hint.substringBefore(". ").substringBefore(": ").removeSuffix("."), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         state.quota[id]?.takeIf { set }?.let { Text(it, color = if ("near the free limit" in it || "rate-limited" in it) sig.alertText else sig.muted, style = MaterialTheme.typography.bodySmall) }
                     }
                     StatusTag(if (set) "Saved" else "Not set", if (set) Tone.SAFE else Tone.MUTED)
@@ -391,8 +432,8 @@ private fun UpdatesSection(state: SettingsUiState, a: SettingsActions) {
                 UpdateState.Checking -> { Text("Checking GitHub…", color = sig.muted, style = MaterialTheme.typography.bodySmall); LinearProgressIndicator(Modifier.fillMaxWidth(), color = sig.signal, trackColor = sig.ledOff) }
                 is UpdateState.UpToDate -> Text("You're on the latest build.", color = sig.safeText, style = MaterialTheme.typography.bodyMedium)
                 is UpdateState.Available -> {
-                    Text("What’s new", style = MaterialTheme.typography.titleSmall)
-                    Text(u.info.changes ?: "No release notes provided for this build.", color = sig.text)
+                    Text("What’s new", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                    Text(u.info.changes ?: "No release notes provided for this build.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
                     Text("Build ${u.info.build} is available · ${"%.1f".format(u.info.sizeBytes / 1_048_576.0)} MB" + (u.info.publishedAt?.let { " · ${it.take(10)}" } ?: ""), color = sig.signal, style = MaterialTheme.typography.bodyMedium)
                     SignalButton("Download and install", a.onInstallUpdate, Modifier.fillMaxWidth(), filled = true)
                 }
@@ -416,90 +457,101 @@ private fun UpdatesSection(state: SettingsUiState, a: SettingsActions) {
 }
 
 @Composable
-private fun DataSection(state: SettingsUiState, a: SettingsActions) {
-    val sig = ReconTheme.signal
-    var confirm by remember { mutableStateOf(false) }
-    if (confirm) {
-        AlertDialog(
-            onDismissRequest = { confirm = false }, title = { Text("Delete scan history?") },
-            text = { Text("Removes ${state.historyCount} saved scans (and the Log built from them) from this device. Cases keep their targets.") },
-            confirmButton = { TextButton(onClick = { confirm = false; a.onClearHistory() }) { Text("Delete") } },
-            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
-        )
+private fun ActionRow(title: String, subtitle: String, titleColor: Color = ReconTheme.signal.text, trailing: @Composable () -> Unit) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = titleColor, style = MaterialTheme.typography.titleSmall)
+            Text(subtitle, color = ReconTheme.signal.muted, style = MaterialTheme.typography.bodySmall)
+        }
+        trailing()
     }
-    SysSection("Data") {
-        val stats = state.storage
-        val context = androidx.compose.ui.platform.LocalContext.current
-        fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Database · ${size(stats.fileBytes)}", style = MaterialTheme.typography.titleMedium)
-            Text("${stats.scans} scans · ${stats.logs} log entries · ${stats.cases} cases · ${stats.notes} notes · ${stats.watches} watches")
-            Text("Clearing history frees about ${size(stats.historyBytes)} for reuse inside the database. The file may keep its size.", color = sig.muted)
-            val date = state.settings.lastBackup
-            Text(if (date == 0L) "No complete backup recorded yet" else "Last complete backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(date)))
-            val partial = state.settings.lastPartialBackup
-            if (partial > 0L) Text("Last partial backup · " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(partial)))
+}
+
+@Composable
+private fun StorageSection(state: SettingsUiState) {
+    val sig = ReconTheme.signal
+    val stats = state.storage
+    val context = androidx.compose.ui.platform.LocalContext.current
+    fun size(bytes: Long) = android.text.format.Formatter.formatShortFileSize(context, bytes)
+    SysSection("Storage") {
+        Row(Modifier.fillMaxWidth()) {
+            Cell("Database", size(stats.fileBytes), Modifier.weight(1.2f))
+            Cell("Scans", "${stats.scans}", Modifier.weight(1f))
+            Cell("Cases", "${stats.cases}", Modifier.weight(1f))
         }
-        SwitchRow("Backup reminders", "Show an in-app reminder after 30 days or when no complete backup is recorded.", state.settings.backupReminders, a.onReminders)
+        Text("Also ${stats.logs} log entries, ${stats.notes} notes and ${stats.watches} watches.", Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), color = sig.muted, style = MaterialTheme.typography.bodySmall)
         Divider()
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Scan history", color = sig.text, style = MaterialTheme.typography.titleSmall)
-                Text("${state.historyCount} saved on this device only", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-            }
-            SignalButton("Clear", { confirm = true }, enabled = state.historyCount > 0 || stats.logs > 0, mono = true)
+        val d = state.dbStatus
+        ActionRow("Encryption", when {
+            d == null -> "Checking…"
+            d.encrypted -> "Scans, cases and notes are encrypted on this phone. The key stays in the Android Keystore."
+            else -> d.reason.ifBlank { "No reason was recorded. Fully close Recon, reopen it, then check this row again." }
+        }) {
+            if (d == null) StatusTag("Unknown", Tone.MUTED) else StatusTag(if (d.encrypted) "On" else "Not encrypted", if (d.encrypted) Tone.SAFE else Tone.ALERT)
         }
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Backup", color = sig.text, style = MaterialTheme.typography.titleSmall)
+    }
+}
+
+@Composable
+private fun BackupSection(state: SettingsUiState, a: SettingsActions) {
+    val sig = ReconTheme.signal
+    fun date(at: Long) = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(at))
+    SysSection("Backup") {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column {
+                Text(if (state.settings.lastBackup == 0L) "No complete backup yet" else "Last backup ${date(state.settings.lastBackup)}", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                if (state.settings.lastPartialBackup > 0L) Text("Last partial backup ${date(state.settings.lastPartialBackup)}", color = sig.muted, style = MaterialTheme.typography.bodySmall)
                 Text("Scans, cases and watchlist, encrypted with a passphrase you choose. Never keys or settings.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             }
-            SignalButton("Export", a.onExportBackup, mono = true)
-            val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
-            SignalButton("Import", a.onImportBackup, enabled = session == null, mono = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()
+                SignalButton("Export", a.onExportBackup, Modifier.weight(1f))
+                SignalButton("Import", a.onImportBackup, Modifier.weight(1f), enabled = session == null)
+            }
         }
         Divider()
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Database encryption", color = sig.text, style = MaterialTheme.typography.titleSmall)
-                Text(
-                    when (val d = state.dbStatus) {
-                        null -> "Checking…"
-                        else -> if (d.encrypted) "Scans, cases and notes are encrypted on this phone; the key stays in the Android Keystore." else d.reason.ifBlank { "No reason was recorded. Fully close Recon, reopen it, then check this row again." }
-                    },
-                    color = sig.muted, style = MaterialTheme.typography.bodySmall,
-                )
-            }
-            when (val d = state.dbStatus) {
-                null -> StatusTag("Unknown", Tone.MUTED)
-                else -> StatusTag(if (d.encrypted) "Encrypted" else "Not encrypted", if (d.encrypted) Tone.SAFE else Tone.ALERT)
-            }
+        SwitchRow("Backup reminders", "Reminds you in the app after 30 days, or when there is no complete backup.", state.settings.backupReminders, a.onReminders)
+    }
+}
+
+@Composable
+private fun ScansSection(state: SettingsUiState, a: SettingsActions) {
+    val sig = ReconTheme.signal
+    var confirm by remember { mutableStateOf(false) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, title = { Text("Delete scan history?") },
+        text = { Text("Removes ${state.historyCount} saved scans (and the Log built from them) from this device. Cases keep their targets.") },
+        confirmButton = { TextButton(onClick = { confirm = false; a.onClearHistory() }) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+    )
+    val context = androidx.compose.ui.platform.LocalContext.current
+    SysSection("Scans") {
+        ActionRow("Scan history", "${state.historyCount} saved on this device only" + state.storage.historyBytes.let { if (it > 0) ". Clearing frees about ${android.text.format.Formatter.formatShortFileSize(context, it)} inside the database." else "" }) {
+            SignalButton("Clear", { confirm = true }, enabled = state.historyCount > 0 || state.storage.logs > 0, mono = true)
         }
         Divider()
         val options = listOf(0 to "Off", 30 to "30 days", 90 to "90 days", 365 to "1 year")
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Auto-delete scans", color = sig.text, style = MaterialTheme.typography.titleSmall)
             SegmentedControl(options.map { it.second }, options.indexOfFirst { it.first == state.settings.retentionDays }.coerceAtLeast(0), { a.onRetention(options[it].first) })
-            Text("Removes older scans and their Log entries from this device. Cases, notes and the watchlist are kept.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            Text("Also removes their Log entries. Cases, notes and the watchlist are kept.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
         }
         Divider()
         SwitchRow("Re-scan cases daily", "Scans every case target in the background and notifies you only if something got worse or is new.", state.settings.autoRescan, a.onAutoRescan)
-        Divider()
-        var wipe by remember { mutableStateOf(false) }
-        if (wipe) AlertDialog(
-            onDismissRequest = { wipe = false }, title = { Text("Wipe everything?") },
-            text = { Text("Android will close Recon, delete all private app data including scans, cases, keys and settings, and reset permissions. This cannot be undone. Files exported outside the app will remain.") },
-            confirmButton = { TextButton(onClick = { wipe = false; a.onWipe() }) { Text("Wipe everything", color = sig.alertText) } },
-            dismissButton = { TextButton(onClick = { wipe = false }) { Text("Cancel") } },
-        )
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 14.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Column(Modifier.weight(1f)) {
-                Text("Wipe everything", color = sig.alertText, style = MaterialTheme.typography.titleSmall)
-                Text("Reset Recon to a fresh install.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-            }
-            SignalButton("Wipe", { wipe = true }, mono = true)
-        }
     }
+}
+
+@Composable
+private fun ResetSection(a: SettingsActions) {
+    val sig = ReconTheme.signal
+    var wipe by remember { mutableStateOf(false) }
+    if (wipe) AlertDialog(
+        onDismissRequest = { wipe = false }, title = { Text("Wipe everything?") },
+        text = { Text("Android will close Recon, delete all private app data including scans, cases, keys and settings, and reset permissions. This cannot be undone. Files exported outside the app will remain.") },
+        confirmButton = { TextButton(onClick = { wipe = false; a.onWipe() }) { Text("Wipe everything", color = sig.alertText) } },
+        dismissButton = { TextButton(onClick = { wipe = false }) { Text("Cancel") } },
+    )
+    SysSection("Reset") { ActionRow("Wipe everything", "Resets Recon to a fresh install.", sig.alertText) { SignalButton("Wipe", { wipe = true }, mono = true) } }
 }
 
 @Composable
