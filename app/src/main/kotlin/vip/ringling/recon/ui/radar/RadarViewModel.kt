@@ -35,6 +35,8 @@ data class RadarUiState(
     val autoPick: Boolean = true,
     val targets: List<RadarTarget> = emptyList(),
     val running: Boolean = false,
+    /** Saved targets that match the query. */
+    val matches: List<RadarTarget> = emptyList(),
 ) {
     val armed: Int get() = enabled.size
 }
@@ -55,6 +57,7 @@ class RadarViewModel @Inject constructor(
     private val history: HistoryRepository,
     private val snapshots: vip.ringling.recon.data.SnapshotRepository,
     plan: vip.ringling.recon.data.ActionPlan,
+    cleanup: vip.ringling.recon.data.CleanupRepository,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -79,11 +82,14 @@ class RadarViewModel @Inject constructor(
         val (enabled, auto) = ea
         val detected = InputDetector.detect(q)
         val modules = detected?.let { t -> controller.modulesFor(ScanInput(q, t)).filter { it in enabled } }.orEmpty()
-        RadarUiState(q, detected, modules, enabled, auto, past, running)
+        RadarUiState(q, detected, modules, enabled, auto, past, running, vip.ringling.recon.domain.pastMatches(q, past))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), RadarUiState())
 
     /** Where the user stands across all saved scans. On its own, so reading every scan never holds up the radar. */
     val standing: StateFlow<Standing?> = plan.checkup.map { Standing(it) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** Accounts the saved scans found that nobody has decided about yet. */
+    val toCleanUp: StateFlow<Int> = cleanup.view.map { it.toReview }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** How many modules are on, on its own, for the rail outside the radar. */
     val armed: StateFlow<Int> = state.map { it.armed }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState().armed)

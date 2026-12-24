@@ -95,7 +95,7 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
         /** Key without a target: only for review marks and marks saved by older versions. */
         fun keyOf(f: Finding): String = hash("${f.module}|${f.id}|${f.title}|${f.detail}")
 
-        private fun hash(s: String): String =
+        internal fun hash(s: String): String =
             java.security.MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).let { d -> buildString(24) { for (i in 0 until 12) { val b = d[i].toInt() and 0xff; append(HEX[b shr 4]).append(HEX[b and 15]) } } }
     }
 }
