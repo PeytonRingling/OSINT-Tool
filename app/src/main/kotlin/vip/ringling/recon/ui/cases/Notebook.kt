@@ -38,7 +38,8 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
     // Keep private text in memory only. Do not put drafts or searches in saved instance state.
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableIntStateOf(0) }
-    var draft by remember(entries == null) { mutableStateOf<NotebookEntry?>(null) }
+    // Held by the view model: the entries are dropped from memory whenever Recon goes to the background, and the draft must survive that (copying text from another app).
+    var draft by vm.notebookDraft
     var deleting by remember { mutableStateOf<Long?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf(false) }

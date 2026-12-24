@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.code
 
+import vip.ringling.recon.data.net.textCapped
 import javax.inject.Inject
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -44,7 +45,7 @@ class GithubSource @Inject constructor(private val http: Http, private val endpo
         val token = keys.get(ApiKeyId.GITHUB)?.takeIf { it.isNotBlank() }
         suspend fun get(path: String): Reply = try {
             http.execute(Request.Builder().url("${endpoints.github}/$path").header("Accept", "application/vnd.github+json").apply { if (token != null) header("Authorization", "Bearer $token") }.build()) { r ->
-                when (r.code) { 200 -> Reply.Ok(r.body.string()); 404 -> Reply.Missing; else -> Reply.Failed(r.code) }
+                when (r.code) { 200 -> Reply.Ok(r.textCapped()); 404 -> Reply.Missing; else -> Reply.Failed(r.code) }
             }
         } catch (e: java.io.IOException) { Reply.Failed(0) }
         val (profile, events, orgs, ssh) = coroutineScope {
@@ -60,7 +61,12 @@ class GithubSource @Inject constructor(private val http: Http, private val endpo
                 val orgNames = (orgs as? Reply.Ok)?.let { GithubAnalysis.orgs(it.body) }.orEmpty()
                 val keyCount = (ssh as? Reply.Ok)?.let { GithubAnalysis.count(it.body) }
                 send(GithubAnalysis.profile(profile.body, orgNames, keyCount))
-                (events as? Reply.Ok)?.let { GithubAnalysis.commitEmails(u, it.body) }?.let { send(it) }
+                (events as? Reply.Ok)?.let { ev ->
+                    // GitHub no longer lists the commits inside a push event, only the newest one's id: read those (few, because of the hourly limit).
+                    val heads = GithubAnalysis.pushHeads(ev.body).take(if (token != null) 12 else 5)
+                    val commits = coroutineScope { heads.map { (repo, sha) -> async { (get("repos/$repo/commits/$sha") as? Reply.Ok)?.body } }.map { it.await() } }.filterNotNull()
+                    GithubAnalysis.commitEmails(u, ev.body, commits)
+                }?.let { send(it) }
             }
         }
     }
@@ -105,20 +111,40 @@ object GithubAnalysis {
 
     private val noreply = Regex("""(?i)(^|\+)[^@]*@users\.noreply\.github\.com$|^noreply@github\.com$""")
 
-    /** Author names/emails from PushEvent commits. Those are whatever git was configured with, so they can be old, shared or spoofed. */
-    fun commitEmails(login: String, body: String): Finding? {
+    /** (repository, newest commit) of each public push whose event doesn't list its commits, one per repository, newest first. */
+    fun pushHeads(body: String): List<Pair<String, String>> = runCatching {
+        json.parseToJsonElement(body).jsonArray.mapNotNull { e ->
+            val ev = e as? JsonObject ?: return@mapNotNull null
+            val payload = ev["payload"] as? JsonObject
+            if (ev.s("type") != "PushEvent" || payload == null || "commits" in payload) return@mapNotNull null
+            val repo = (ev["repo"] as? JsonObject)?.s("name")?.takeIf { repoName.matches(it) } ?: return@mapNotNull null
+            payload.s("head")?.takeIf { sha.matches(it) }?.let { repo to it }
+        }.distinctBy { it.first }
+    }.getOrDefault(emptyList())
+    private val repoName = Regex("""[A-Za-z0-9._-]+/[A-Za-z0-9._-]+""")
+    private val sha = Regex("""[0-9a-f]{40,64}""")
+
+    /** Author names/emails from PushEvent commits. Those are whatever git was configured with, so they can be old, shared or spoofed.
+     * [commits] are single-commit responses for pushes that didn't list theirs. */
+    fun commitEmails(login: String, body: String, commits: List<String> = emptyList()): Finding? {
         val events = runCatching { json.parseToJsonElement(body).jsonArray }.getOrNull() ?: return null
         val seen = linkedMapOf<String, MutableSet<String>>()
+        fun add(a: JsonObject?) {
+            val mail = a?.s("email")?.lowercase() ?: return
+            if (noreply.containsMatchIn(mail)) return
+            seen.getOrPut(mail) { linkedSetOf() }.also { s -> a.s("name")?.let(s::add) }
+        }
         events.forEach { e ->
             val ev = e as? JsonObject ?: return@forEach
             if (ev.s("type") != "PushEvent") return@forEach
-            val commits = ev["payload"]?.jsonObject?.get("commits") as? JsonArray ?: return@forEach
-            commits.forEach { c ->
-                val a = c.jsonObject["author"]?.jsonObject ?: return@forEach
-                val mail = a.s("email")?.lowercase() ?: return@forEach
-                if (noreply.containsMatchIn(mail)) return@forEach
-                seen.getOrPut(mail) { linkedSetOf() }.also { s -> a.s("name")?.let(s::add) }
-            }
+            val listed = ev["payload"]?.jsonObject?.get("commits") as? JsonArray ?: return@forEach
+            listed.forEach { c -> add((c as? JsonObject)?.get("author") as? JsonObject) }
+        }
+        commits.forEach { c ->
+            val o = runCatching { json.parseToJsonElement(c).jsonObject }.getOrNull() ?: return@forEach
+            // Pushing someone else's commit (a merge, a fork sync) doesn't make its author this user.
+            val author = (o["author"] as? JsonObject)?.s("login")
+            if (author == null || author.equals(login, ignoreCase = true)) add((o["commit"] as? JsonObject)?.get("author") as? JsonObject)
         }
         if (seen.isEmpty()) return null
         return Finding(

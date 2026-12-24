@@ -139,7 +139,7 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - New input types (auto-detected before phone/domain/username): **IP** (v4/v6) and crypto **wallet** (BTC legacy/bech32, ETH 0x). Pivots from other modules can feed them.
 - `NETWORK` (IpSource): RDAP (org, CIDR, abuse contact), approximate geo/ASN via ipinfo (LOW confidence, labeled approximate), reverse DNS (DoH PTR), Shodan InternetDB, Tor exit list, reputation links. Private/reserved IPs short-circuit.
 - `CRYPTO` (WalletSource): Blockstream (BTC) and Blockscout (ETH) public APIs for balance/activity/ENS/creator + scam-report and clustering links. Addresses are pseudonymous: no identity claims.
-- `CODE` (GithubSource, username): profile, orgs, SSH-key count, and e-mails in public PushEvent commit authors (noreply filtered; labeled as leads). Optional GitHub token only raises the rate limit. Shapes authored from GitHub docs (api.github.com is blocked from the cloud sandbox): verify live.
+- `CODE` (GithubSource, username): profile, orgs, SSH-key count, and e-mails in public PushEvent commit authors (noreply filtered; labeled as leads). GitHub stopped listing commits in push events, so the newest commit of each pushed repo is fetched on its own (`pushHeads`), and commits authored by another login are ignored. Optional GitHub token only raises the rate limit. Shapes authored from GitHub docs (api.github.com is blocked from the cloud sandbox): verify live.
 - `EMAILINTEL`: offline analysis (disposable blocklist asset `disposable_domains.txt`, CC0 disposable-email-domains; free/role flags; +tag and Gmail-dot canonicalisation; MX provider via DoH) with pivots to username/breach/domain.
 - `DORKS`: ready-made search operators per input type (pure links, no network). Domain also gets urlscan.io public scan history.
 - Tests: `IntelTest.kt` (+ fixtures `rdap_ip.json` live, `urlscan.json` live). 185 tests.
@@ -152,8 +152,8 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - Different street addresses with identical coordinates = geocoder fell back to a town/city centre: tagged "Approximate location" (`APPROXIMATE_TAG`), note added to the detail, pale/small pin, no distance shown. Same address sharing coordinates is NOT flagged.
 
 ## Risk score, severity, paid lookups (added 2026-10-15, from v0.1.13 device testing)
-- **Risk score (`RiskScore`, VERSION 2) is a pure function of two counts**: `score = min(100, 14 × exposed + 4 × info)`, bands: ≥50 exposed, ≥14 info (one exposed finding is never "clean"), else clean.
-  Only *scorable* findings count (`Finding.scorable`): not CLEAN, not offender-registry records, not DORKS, and not housekeeping ids (suffixes `-error -summary -manual -links -profile -offer -pending -nostate -none`).
+- **Risk score (`RiskScore`, VERSION 3) is a pure function of two counts**: `score = min(100, 14 × exposed + 4 × info)`, bands: ≥50 exposed, ≥14 info (one exposed finding is never "clean"), else clean.
+  Only *scorable* findings count (`Finding.scorable`): not CLEAN, not offender-registry records, not DORKS, and not housekeeping ids (suffixes `-error -summary -manual -links -profile -offer -pending -nostate -none -nokey`).
   Identical counts → identical score regardless of order/modules (tested). Don't add new helper findings without a suffix from that list.
 - **History**: `ScanEntity.scoreVersion` (Room v3, `MIGRATION_2_3`, default 0). Rows saved by an older build are re-scored on load (`Rescore`: breach severity re-derived from stored data classes, registry → INFO) and labelled "Re-scored under current rules". New rows are saved at `RiskScore.VERSION`. Bump VERSION whenever scoring/severity rules change.
 - **Registry is neutral**: ZIP results use `CountTile` ("12 RECORDS"), never the risk ring, never a severity chip or "Exposed" wording (adapter severity is always INFO; status/convictions are tags; `Finding.neutral`). History shows "Registry search · live lookup" with no ring.
@@ -254,6 +254,17 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   host (they ask third-party services), so it governs the three paths that can: the Lab's link inspector (refused without Tor/proxy),
   remote photos (`RemoteImage` waits for a tap via `LocalOpsecImages`), and opening links (`LinkOpener.openOrCopy`: Tor Browser only, else copied).
   Map tiles (OSM/Esri) are third-party and unaffected.
+
+## Audit batch: rules to keep (added 2026-12-24)
+- **A failed lookup is never an empty result.** Parsers throw on a page or answer they don't recognise (Idaho results, 800notes, Tor list, people sources that send errors with HTTP 200), so the source shows "… unavailable".
+- One helper each: `DomainNames` (registrable domain), `InputDetector.handleQuery` (adds "@" when a handle would be detected as a domain/phone), `Response.textCapped` (16 MB limit; use it instead of `body.string()`), `Http.download` (large files).
+- Finding ids repeat across scans: a finding opened from a saved scan must carry `?record=<scan id>`.
+- Paid results live in `ScanController.paidRows`, laid over the session, so later scan events can't bring the offer back.
+- Domain: `www.` names use the parent domain for mail records; SPF `redirect=` is followed; DMARC falls back to the organisational domain (`sp=`). A missing MX with an A/AAAA record still accepts mail (implicit MX).
+- UI performance: read animation `State` inside the draw lambda, never in composition; `remember` anything derived from `findings`; long `FindingGroup`s start at 25 rows; off-screen map pins aren't composed; `ReconApp` collects only the armed count.
+- Navigation: `NavHostController.back()` (ignores a second tap mid-transition) and `goTab` (Radar is not state-restored). PDFs/reports go through `ReconActions.buildFile` (off the main thread).
+- Results with no scan behind them show "no longer available", never an empty (clean-looking) map. A running scan has a Stop button; swiping the re-scan sheet away only hides it.
+- Text typed into a settings field is local state; the stored value must not be fed straight back into the field.
 
 ## Encrypted backup + evidence bundle (added 2026-10-28)
 - Backups are always passphrase-encrypted (`BackupCrypto`: PBKDF2-HMAC-SHA256 600k + AES-256-GCM, header bound as AAD, `.recon` file).

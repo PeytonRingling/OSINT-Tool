@@ -11,6 +11,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.translate
@@ -58,7 +59,7 @@ fun OrbitGraph(centerIcon: ImageVector, value: String, nodes: List<OrbitNode>, m
     }
     // While a scan runs, a radar sweep circles the target.
     val sweep = if (scanning && animate) androidx.compose.animation.core.rememberInfiniteTransition(label = "sweep").animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(2400, easing = androidx.compose.animation.core.LinearEasing)), label = "sweepAngle") else null
-    val measurer = rememberTextMeasurer()
+    val measurer = rememberTextMeasurer(cacheSize = 32)
     val iconPainter = rememberVectorPainter(centerIcon)
     androidx.compose.foundation.layout.BoxWithConstraints(modifier) {
     if (onNode != null) {
@@ -78,7 +79,17 @@ fun OrbitGraph(centerIcon: ImageVector, value: String, nodes: List<OrbitNode>, m
             )
         }
     }
-    Canvas(Modifier.matchParentSize().semantics { contentDescription = orbitDescription(value, nodes) }) {
+    // The sweep has its own layer: it moves every frame, the graph and its labels don't.
+    if (sweep != null) Canvas(Modifier.matchParentSize()) {
+        val s = minOf(size.width / 356f, size.height / 260f)
+        val c = Offset(size.width / 2f, size.height / 2f + 2f * s)
+        val ang = sweep.value
+        val rx = (114.0 * s).toFloat(); val ry = (114.0 * 0.9 * s).toFloat()
+        drawArc(sig.signal.copy(alpha = 0.16f), ang - 50f, 50f, true, Offset(c.x - rx, c.y - ry), androidx.compose.ui.geometry.Size(rx * 2, ry * 2))
+        val rad = Math.toRadians(ang.toDouble())
+        drawLine(sig.signal.copy(alpha = 0.7f), c, Offset(c.x + rx * cos(rad).toFloat(), c.y + ry * sin(rad).toFloat()), strokeWidth = 1.5f * s)
+    }
+    Canvas(Modifier.matchParentSize().graphicsLayer().semantics { contentDescription = orbitDescription(value, nodes) }) {
         val s = minOf(size.width / 356f, size.height / 260f)
         val c = Offset(size.width / 2f, size.height / 2f + 2f * s)
         fun px(v: Double) = (v * s).toFloat()
@@ -89,12 +100,6 @@ fun OrbitGraph(centerIcon: ImageVector, value: String, nodes: List<OrbitNode>, m
         fun colorOf(sev: Severity?) = when (sev) { Severity.EXPOSED -> sig.alert; Severity.INFO -> sig.info; Severity.CLEAN -> sig.safe; null -> sig.muted }
         fun textOf(sev: Severity?) = when (sev) { Severity.EXPOSED -> sig.alertText; Severity.INFO -> sig.infoText; Severity.CLEAN -> sig.safeText; null -> sig.muted }
         // edges first, so nodes paint over them
-        sweep?.value?.let { ang ->
-            val rx = px(orbit + 22.0); val ry = px((orbit + 22.0) * 0.9)
-            drawArc(sig.signal.copy(alpha = 0.16f), ang - 50f, 50f, true, Offset(c.x - rx, c.y - ry), androidx.compose.ui.geometry.Size(rx * 2, ry * 2))
-            val rad = Math.toRadians(ang.toDouble())
-            drawLine(sig.signal.copy(alpha = 0.7f), c, Offset(c.x + rx * cos(rad).toFloat(), c.y + ry * sin(rad).toFloat()), strokeWidth = 1.5f * s)
-        }
         nodes.forEachIndexed { i, nd ->
             val g = grow[nd.module] ?: 1f
             val a = nodeAngle(i, n); val p = Offset(c.x + px(orbit * cos(a) * 1.0) * g, c.y + px(orbit * sin(a) * 0.9) * g)

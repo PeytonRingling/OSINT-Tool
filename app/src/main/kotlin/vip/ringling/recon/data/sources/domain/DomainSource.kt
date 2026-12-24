@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.domain
 
+import vip.ringling.recon.data.net.textCapped
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -33,6 +34,10 @@ class DomainSource @Inject constructor(
 
     override suspend fun run(input: ScanInput): Flow<Finding> = channelFlow {
         val d = input.raw.lowercase()
+        val org = vip.ringling.recon.domain.DomainNames.registrable(d)
+        // "www.example.com" has no mail records of its own; the ones that matter are example.com's.
+        val mail = d.removePrefix("www.")
+        fun at(f: Finding) = if (mail == d) f else f.copy(detail = "${f.detail}\nChecked for $mail.")
         send(LookalikeLookup.offer(d))
         check("dns", "DNS records") {
             coroutineScope {
@@ -45,7 +50,7 @@ class DomainSource @Inject constructor(
             suspend fun snap(ts: String?): DomainExtras.Snapshot? {
                 val q = if (ts == null) "" else "&timestamp=$ts"
                 val req = Request.Builder().url("${endpoints.archive}/wayback/available?url=$d$q").build()
-                val body = http.execute(req) { r -> if (r.code != 200) throw HttpException(r.code, "Wayback returned HTTP ${r.code}") else r.body.string() }
+                val body = http.execute(req) { r -> if (r.code != 200) throw HttpException(r.code, "Wayback returned HTTP ${r.code}") else r.textCapped() }
                 return DomainExtras.snapshot(body)
             }
             coroutineScope {
@@ -56,7 +61,7 @@ class DomainSource @Inject constructor(
         }
         check("urlscan", "urlscan.io") {
             val req = Request.Builder().url("${endpoints.urlscan}/api/v1/search/?q=domain:$d&size=20").build()
-            val body = http.execute(req) { r -> if (r.code != 200) throw HttpException(r.code, "urlscan.io returned HTTP ${r.code}") else r.body.string() }
+            val body = http.execute(req) { r -> if (r.code != 200) throw HttpException(r.code, "urlscan.io returned HTTP ${r.code}") else r.textCapped() }
             DomainExtras.urlscan(d, body)?.let { send(it) }
         }
         check("idb", "Shodan InternetDB") {
@@ -64,7 +69,7 @@ class DomainSource @Inject constructor(
             coroutineScope {
                 ips.map { ip -> async {
                     val req = Request.Builder().url("${endpoints.internetDb}/$ip").build()
-                    val body = http.execute(req) { r -> if (r.code == 404) "{\"detail\":\"none\"}" else if (r.code != 200) throw HttpException(r.code, "InternetDB returned HTTP ${r.code}") else r.body.string() }
+                    val body = http.execute(req) { r -> if (r.code == 404) "{\"detail\":\"none\"}" else if (r.code != 200) throw HttpException(r.code, "InternetDB returned HTTP ${r.code}") else r.textCapped() }
                     DomainExtras.internetDb(ip, body)
                 } }.awaitAll().filterNotNull().forEach { send(it) }
             }
@@ -77,37 +82,47 @@ class DomainSource @Inject constructor(
                 send(Finding("DOMAIN-vt", ModuleId.DOMAIN, "VirusTotal", f.text, f.severity, vip.ringling.recon.data.lab.VirusTotal.domainPage(d)))
             }
         }
-        check("mx", "MX") { send(DomainAnalysis.mx(doh.query(d, DnsType.MX))) }
+        check("mx", "MX") { send(at(DomainAnalysis.mx(doh.query(mail, DnsType.MX)))) }
         check("ns", "NS") { send(DomainAnalysis.ns(doh.query(d, DnsType.NS))) }
-        check("spf", "SPF") { send(DomainAnalysis.spf(doh.txt(d))) }
-        check("dmarc", "DMARC") { send(DomainAnalysis.dmarc(doh.txt("_dmarc.$d"))) }
+        check("spf", "SPF") { 
+            val own = doh.txt(mail)
+            var next = DomainAnalysis.spfRedirectTarget(own); var redirected: List<String>? = null; var hops = 0
+            while (next != null && hops++ < 5) { redirected = doh.txt(next); next = DomainAnalysis.spfRedirectTarget(redirected) }
+            send(at(DomainAnalysis.spf(own, redirected)))
+         }
+        check("dmarc", "DMARC") { 
+            // Receivers fall back to the organisational domain's policy when a subdomain publishes none (RFC 7489 §6.6.3).
+            val own = doh.txt("_dmarc.$mail")
+            val inherits = mail != org && own.none { it.startsWith("v=DMARC1", ignoreCase = true) }
+            send(at(if (inherits) DomainAnalysis.dmarc(doh.txt("_dmarc.$org"), org) else DomainAnalysis.dmarc(own)))
+         }
         check("dkim", "DKIM") {
             // coroutineScope contains a failing lookup so it surfaces here, not as a cancellation of the whole scan.
             val hits = coroutineScope {
-                DomainAnalysis.DKIM_SELECTORS.map { sel -> async { sel to doh.txt("$sel._domainkey.$d") } }.awaitAll()
+                DomainAnalysis.DKIM_SELECTORS.map { sel -> async { sel to doh.txt("$sel._domainkey.$mail") } }.awaitAll()
             }.filter { (_, txt) -> txt.any(DomainAnalysis::isActiveDkim) }.map { it.first }
-            send(DomainAnalysis.dkim(hits))
+            send(at(DomainAnalysis.dkim(hits)))
         }
-        check("bimi", "BIMI") { send(DomainAnalysis.bimi(doh.txt("default._bimi.$d"))) }
-        check("mtasts", "MTA-STS") { send(DomainAnalysis.mtaSts(doh.txt("_mta-sts.$d"))) }
+        check("bimi", "BIMI") { send(at(DomainAnalysis.bimi(doh.txt("default._bimi.$mail")))) }
+        check("mtasts", "MTA-STS") { send(at(DomainAnalysis.mtaSts(doh.txt("_mta-sts.$mail")))) }
         check("subs", "Subdomains (crt.sh)") {
             val req = Request.Builder().url("${endpoints.crtSh}/?q=%25.$d&output=json").build()
             val body = http.execute(req) { r ->
                 if (r.code != 200) throw HttpException(r.code, "crt.sh returned HTTP ${r.code}")
-                r.body.string()
+                r.textCapped()
             }
             send(DomainAnalysis.subdomains(DomainAnalysis.parseCrtNames(body.ifBlank { "[]" }, d), d))
         }
         check("rdap", "RDAP") {
-            val req = Request.Builder().url("${endpoints.rdap}/domain/$d").header("Accept", "application/rdap+json").build()
+            val req = Request.Builder().url("${endpoints.rdap}/domain/$org").header("Accept", "application/rdap+json").build()
             val body = http.execute(req) { r ->
                 when (r.code) {
-                    200 -> r.body.string()
+                    200 -> r.textCapped()
                     404 -> throw HttpException(404, "No RDAP record (unsupported TLD or unregistered)")
                     else -> throw HttpException(r.code, "RDAP returned HTTP ${r.code}")
                 }
             }
-            send(DomainAnalysis.rdap(body, d))
+            send(DomainAnalysis.rdap(body, org))
         }
     }
 

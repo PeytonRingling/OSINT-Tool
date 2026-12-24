@@ -43,7 +43,10 @@ class ScanRunner @Inject constructor(private val sources: Set<@JvmSuppressWildca
 
 fun ScanSession.apply(e: ScanEvent): ScanSession = when (e) {
     is ScanEvent.Started -> copy(statuses = statuses + (e.module to ModuleStatus.RUNNING))
-    is ScanEvent.Found -> copy(findings = flagApproximate(dropMislocated(findings + e.finding, e.finding)))
+    is ScanEvent.Found -> copy(
+        // The pin checks compare registry records with each other, so only a new record can change their outcome.
+        findings = if (e.finding.module != ModuleId.REGISTRY) findings + e.finding else flagApproximate(dropMislocated(findings + e.finding, e.finding)),
+    )
     is ScanEvent.Finished -> copy(statuses = statuses + (e.module to ModuleStatus.DONE))
     is ScanEvent.Failed -> copy(
         statuses = statuses + (e.module to ModuleStatus.FAILED),
@@ -55,11 +58,13 @@ const val APPROXIMATE_TAG = "Approximate location"
 
 /**
  * Different street addresses sharing identical coordinates means the registry's geocoder fell back to a town or city centre for them.
- * (Several people at the SAME address legitimately share coordinates, so that is not flagged.)
+ * (Several people at the SAME address, or in different units of one building, legitimately share coordinates, so that is not flagged.)
  */
+private val unitSuffix = Regex("""\s*,?\s*(?:#\s*|\b(?:apt|apartment|unit|ste|suite|lot|trlr|spc|space|rm|room|bldg)\b\.?\s*#?\s*)[a-z0-9-]+""")
+
 private fun flagApproximate(all: List<Finding>): List<Finding> {
     val registry = all.filter { it.module == ModuleId.REGISTRY && it.geo != null }
-    val approx = registry.groupBy { it.geo }.filter { (_, g) -> g.size >= 2 && g.map { it.detail.lineSequence().first().trim().lowercase() }.distinct().size >= 2 }.values.flatten().map { it.id }.toSet()
+    val approx = registry.groupBy { it.geo }.filter { (_, g) -> g.size >= 2 && g.map { it.detail.lineSequence().first().lowercase().replace(unitSuffix, "").trim() }.distinct().size >= 2 }.values.flatten().map { it.id }.toSet()
     if (approx.isEmpty()) return all
     return all.map { f ->
         if (f.id !in approx || APPROXIMATE_TAG in f.tags) f

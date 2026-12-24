@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.breach
 
+import vip.ringling.recon.data.net.textCapped
 import java.security.MessageDigest
 import javax.inject.Inject
 import okhttp3.Request
@@ -19,7 +20,7 @@ class PwnedPasswords(private val http: Http, private val base: String) {
         val prefix = hash.take(5); val suffix = hash.drop(5)
         val body = http.execute(Request.Builder().url("$base/range/$prefix").header("Add-Padding", "true").build()) { r ->
             if (!r.isSuccessful) throw HttpException(r.code, "Pwned Passwords answered ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         return parse(body, suffix)
     }

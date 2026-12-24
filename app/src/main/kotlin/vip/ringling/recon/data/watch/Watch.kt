@@ -25,6 +25,7 @@ import dagger.hilt.components.SingletonComponent
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.lastOrNull
 import kotlinx.coroutines.flow.toList
@@ -139,7 +140,7 @@ class WatchRepository @Inject constructor(private val dao: WatchDao) {
     suspend fun remove(email: String) = dao.delete(email)
     suspend fun all() = dao.snapshot()
     suspend fun record(e: WatchEntity, signature: Set<String>, now: Long, changed: Boolean = WatchLogic.newItems(known(e), signature).isNotEmpty()) =
-        dao.upsert(e.copy(knownJson = json.encodeToString(signature.sorted()), lastChecked = now, lastChange = if (changed) now else e.lastChange))
+        dao.recordCheck(e.id, e.type, json.encodeToString(signature.sorted()), now, if (changed) now else e.lastChange)
 
     fun known(e: WatchEntity): Set<String>? = runCatching { json.decodeFromString<List<String>?>(e.knownJson)?.toSet() }.getOrNull()
 }
@@ -153,14 +154,14 @@ class WatchChecker(private val repo: WatchRepository, private val source: OsintS
             val input = ScanInput(w.raw, type)
             // Only the module that feeds each watch runs: breach for email, the username sweep, the domain module.
             val modules = when (type) { InputType.USERNAME -> setOf(ModuleId.IDENTITY); InputType.DOMAIN -> setOf(ModuleId.DOMAIN); else -> null }
-            val findings = runCatching {
+            val findings = try {
                 if (type == InputType.EMAIL || runner == null) source.run(input).toList() else runner.session(input, modules).lastOrNull()?.findings.orEmpty()
-            }.getOrNull() ?: continue
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { continue }
             val known = WatchLogic.usableBaseline(type, repo.known(w))
             val sig = WatchLogic.signatureFor(type, findings, known) ?: continue
             val fresh = WatchLogic.newItems(known, sig)
-            if (fresh.isNotEmpty()) alerts[w.raw] = fresh
-            repo.record(w, sig, now, changed = fresh.isNotEmpty())
+            // 0 rows: the watch was removed while its lookups ran, so there is nothing to alert about.
+            if (repo.record(w, sig, now, changed = fresh.isNotEmpty()) > 0 && fresh.isNotEmpty()) alerts[w.raw] = fresh
         }
         return alerts
     }
@@ -169,6 +170,7 @@ class WatchChecker(private val repo: WatchRepository, private val source: OsintS
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface WatchEntryPoint {
+    fun settings(): vip.ringling.recon.data.settings.SettingsRepository
     fun repo(): WatchRepository
     fun breachSource(): vip.ringling.recon.data.sources.breach.BreachSource
     fun runner(): vip.ringling.recon.domain.ScanRunner
@@ -177,6 +179,7 @@ interface WatchEntryPoint {
 class WatchWorker(private val ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ep = EntryPointAccessors.fromApplication(ctx, WatchEntryPoint::class.java)
+        if (!ep.settings().awaitLoaded()) return Result.retry()
         val repo = ep.repo()
         val types = repo.all().associate { it.raw to (runCatching { InputType.valueOf(it.type) }.getOrDefault(InputType.EMAIL)) }
         val alerts = WatchChecker(repo, ep.breachSource(), ep.runner()).run()
@@ -188,7 +191,8 @@ class WatchWorker(private val ctx: Context, params: WorkerParameters) : Coroutin
 object WatchScheduler {
     /** Baseline a newly watched address right away instead of waiting a day. */
     fun runNow(context: Context) {
-        WorkManager.getInstance(context).enqueue(OneTimeWorkRequestBuilder<WatchWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
+        // One at a time: each run covers the whole watchlist, so adding several watches in a row must not check all of them once per addition.
+        WorkManager.getInstance(context).enqueueUniqueWork("recon-watch-now", androidx.work.ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<WatchWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
 
     private const val NAME = "recon-watch"

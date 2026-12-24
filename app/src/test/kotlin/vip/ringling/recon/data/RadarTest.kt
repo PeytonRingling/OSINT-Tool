@@ -102,9 +102,10 @@ class LogMathTest {
         val repo = SnapshotRepository(FakeSnapshotDao())
         val r1 = ScanRecord("h1", ScanInput("a@b.com", InputType.EMAIL), 1, emptyList()); val r2 = ScanRecord("h2", ScanInput("jane", InputType.USERNAME), 2, emptyList())
         repo.add(ScanSnapshot.fromRecord(r2))
-        repo.backfill(listOf(r1, r2))
+        val history = InMemoryHistoryRepository().apply { add(r1); add(r2) }
+        repo.backfill(history)
         assertEquals(setOf("h1", "h2"), repo.snapshots.first().map { it.id }.toSet())
-        repo.backfill(listOf(r1, r2))
+        repo.backfill(history)
         assertEquals(2, repo.snapshots.first().size)
     }
 }

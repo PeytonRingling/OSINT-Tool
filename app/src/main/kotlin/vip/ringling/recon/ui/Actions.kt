@@ -25,6 +25,8 @@ class ReconActions(
     /** Save arbitrary bytes through the system file picker (case reports). */
     val saveBackup: (String, ByteArray, Boolean) -> Unit = { _, _, _ -> },
     val saveFile: (String, ByteArray) -> Unit = { _, _ -> },
+    /** Like [saveFile], but the content is put together off the main thread first (PDFs and long reports take a while). */
+    val buildFile: (String, () -> ByteArray) -> Unit = { _, _ -> },
     val shareText: (String, String) -> Unit = { _, _ -> },
     val redacted: Boolean = true,
 )
@@ -70,7 +72,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
         scope.launch {
             val saved = data != null && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 try {
-                    context.contentResolver.openOutputStream(uri)?.use { it.write(data) } != null
+                    context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) } != null
                 } catch (_: java.io.IOException) {
                     false
                 } catch (_: SecurityException) {
@@ -91,6 +93,13 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
         finish(uri, pending.takeFile(), "Saved", backup, partial)
     }
 
+    fun build(name: String, content: () -> ByteArray) {
+        scope.launch {
+            pending.stageFile(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { content() })
+            bytesLauncher.launch(name)
+        }
+    }
+
     val pivot by androidx.compose.runtime.rememberUpdatedState(onPivot)
     val runPaid by androidx.compose.runtime.rememberUpdatedState(onRunPaid)
     return remember(context, redact) {
@@ -106,10 +115,8 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
                     context.startActivity(Intent.createChooser(send, "Share finding").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                 },
                 onExport = { f -> if (redact) export("recon-summary.json", summaryJson(listOf(f))) else export("recon-${f.module.name.lowercase()}-${f.id.takeLast(12)}.json", Export.finding(f)) },
-                onEvidence = { f -> if (redact) {
-                    pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(listOf(f))))
-                    bytesLauncher.launch("recon-summary.pdf")
-                } else { val now = System.currentTimeMillis(); pending.stageFile(vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now))); bytesLauncher.launch(vip.ringling.recon.domain.Evidence.fileName(f, now)) } },
+                onEvidence = { f -> if (redact) build("recon-summary.pdf") { vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(listOf(f))) }
+                else { val now = System.currentTimeMillis(); build(vip.ringling.recon.domain.Evidence.fileName(f, now)) { vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.Evidence.markdown(f, now)) } } },
                 onPivot = { pivot(it) },
                 onRunPaid = { runPaid(it) },
                 onOpenMap = { g ->
@@ -123,6 +130,7 @@ fun rememberReconActions(snackbar: SnackbarHostState, onPivot: (String) -> Unit 
             exportScan = { input, findings -> if (redact) export("recon-summary.json", summaryJson(findings)) else export("recon-scan-${input.type.name.lowercase()}.json", Export.scan(input, findings)) },
             saveBackup = { name, data, partial -> pending.stageFile(data, backup = true, partial = partial); bytesLauncher.launch(name) },
             saveFile = { name, data -> pending.stageFile(data); bytesLauncher.launch(name) },
+            buildFile = { name, content -> build(name, content) },
             shareText = { title, text ->
                 val send = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, text); putExtra(Intent.EXTRA_SUBJECT, title) }
                 context.startActivity(Intent.createChooser(send, title).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

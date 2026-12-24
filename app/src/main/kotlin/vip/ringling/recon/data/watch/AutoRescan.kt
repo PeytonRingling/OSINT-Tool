@@ -14,6 +14,7 @@ import dagger.hilt.android.EntryPointAccessors
 import dagger.hilt.components.SingletonComponent
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.lastOrNull
 import vip.ringling.recon.data.CaseFileRepository
@@ -42,6 +43,7 @@ object AutoRescanLogic {
 @EntryPoint
 @InstallIn(SingletonComponent::class)
 interface AutoRescanEntryPoint {
+    fun settings(): vip.ringling.recon.data.settings.SettingsRepository
     fun runner(): ScanRunner
     fun history(): HistoryRepository
     fun snapshots(): SnapshotRepository
@@ -52,14 +54,15 @@ interface AutoRescanEntryPoint {
 class AutoRescanWorker(private val ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
     override suspend fun doWork(): Result {
         val ep = EntryPointAccessors.fromApplication(ctx, AutoRescanEntryPoint::class.java)
+        if (!ep.settings().awaitLoaded()) return Result.retry()
         val targets = ScanDiffs.batchable(ep.cases().savedCases.first().flatMap { c -> c.targets.map { ScanInput(it.value, it.type) } })
         if (targets.isEmpty()) return Result.success()
         val before = ep.snapshots().snapshots.first()
         val diffs = mutableListOf<ScanDiff>()
         for (input in targets) {
-            val last = runCatching { ep.runner().session(input).lastOrNull() }.getOrNull() ?: continue
+            val last = try { ep.runner().session(input).lastOrNull() } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: continue
             // A run with a failed source would look like findings disappearing: skip it rather than record a false "improvement".
-            if (last.findings.isEmpty() || last.findings.any { it.id.endsWith("-error") }) continue
+            if (last.findings.isEmpty() || last.anyFailed) continue
             val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
             ep.history().add(ScanRecord(id, input, now, last.findings.filter { it.module != ModuleId.REGISTRY && it.paid == null }))
             val snap = ScanSnapshot.of(id, input, last.findings, now)

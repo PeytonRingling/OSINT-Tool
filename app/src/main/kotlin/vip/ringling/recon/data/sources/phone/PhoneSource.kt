@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.phone
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.URLEncoder
 import java.util.Locale
 import javax.inject.Inject
@@ -154,7 +155,7 @@ class PhoneSource @Inject constructor(
     internal suspend fun notesFinding(i: PhoneInfo): Finding? {
         val url = Notes800.urlFor(endpoints.notes800, i.e164) ?: return null
         val html = http.execute(Request.Builder().url(url).header("User-Agent", BROWSER_USER_AGENT).build()) { r ->
-            if (r.code == 404) "" else if (r.code != 200) throw HttpException(r.code, "800notes returned HTTP ${r.code}") else r.body.string()
+            if (r.code == 404) "" else if (r.code != 200) throw HttpException(r.code, "800notes returned HTTP ${r.code}") else r.textCapped()
         }
         return notesToFinding(Notes800.parse(html), url)
     }
@@ -168,7 +169,7 @@ class PhoneSource @Inject constructor(
         val display = n.reports.flatMap { it.callers }.groupBy { it.lowercase() }.mapValues { it.value.first() }
         val joined = n.reports.joinToString(" ") { it.text + " " + it.callers.joinToString(" ") }.lowercase()
         val spamHits = Regex("scam|fraud|robocall|spam|telemarket|phish|harass|fake").findAll(joined).count()
-        val likelySpam = spamHits >= 3 || n.pages >= 2
+        val likelySpam = spamHits >= 3 // a long thread alone says nothing about what people reported
         val detail = buildList {
             add("About $approx community report${if (approx == "1") "" else "s"} on 800notes.")
             if (callers.isNotEmpty()) add("Claimed callers: " + callers.take(4).joinToString(", ") { (k, c) -> "${display[k] ?: k}${if (c > 1) " (${c}×)" else ""}" } + ".")
@@ -197,7 +198,7 @@ class PhoneSource @Inject constructor(
             if (r.code == 401 || r.code == 403) throw HttpException(r.code, "Veriphone rejected the API key")
             if (r.code == 429) throw HttpException(429, "Veriphone quota or rate limit reached")
             if (r.code != 200) throw HttpException(r.code, "Veriphone returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         val o = Json.parseToJsonElement(body) as? JsonObject ?: throw HttpException(502, "Veriphone sent an unexpected response")
         fun s(k: String) = o[k]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
@@ -232,7 +233,7 @@ class PhoneSource @Inject constructor(
         val auth = "Basic " + java.util.Base64.getEncoder().encodeToString("$sid:$token".toByteArray())
         val body = http.execute(Request.Builder().url(url).header("Authorization", auth).build()) { r ->
             when (r.code) {
-                200 -> r.body.string()
+                200 -> r.textCapped()
                 401, 403 -> throw HttpException(r.code, "Twilio rejected the Account SID / Auth Token")
                 404 -> throw HttpException(404, "Twilio doesn't recognize this number")
                 429 -> throw HttpException(429, "Twilio rate limit — try again shortly")

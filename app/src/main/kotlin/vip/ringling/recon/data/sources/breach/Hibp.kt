@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.breach
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.URLEncoder
 import kotlinx.coroutines.delay
 import kotlinx.serialization.SerialName
@@ -75,7 +76,7 @@ class HibpClient(
                 .build()
             val result = http.execute(req) { r ->
                 when (r.code) {
-                    200 -> Result.Body(r.body.string())
+                    200 -> Result.Body(r.textCapped())
                     404 -> Result.NotFound
                     401 -> throw HttpException(401, "HIBP rejected the API key")
                     403 -> throw HttpException(403, "HIBP refused the request (user-agent or key)")

@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
@@ -107,7 +108,7 @@ fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () ->
 fun PinToCaseSheet(target: String, type: InputType, cases: List<CaseView>, onPick: (CaseView) -> Unit, onNew: () -> Unit, onDismiss: () -> Unit) {
     val sig = ReconTheme.signal
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = sig.panel, shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.fillMaxWidth().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = 16.dp).padding(bottom = 16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             SignalLabel("Pin to case")
             Text(target, color = sig.text, style = vip.ringling.recon.ui.theme.ReconType.value)
             cases.forEach { c ->

@@ -128,7 +128,7 @@ fun ReconApp() {
     LaunchedEffect((updateState as? UpdateState.Available)?.info?.build) {
         val u = updateState as? UpdateState.Available ?: return@LaunchedEffect
         val r = snackbar.showSnackbar("Update available: build ${u.info.build}", actionLabel = "View", withDismissAction = true)
-        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.navigate(Tab.SETTINGS.route) { launchSingleTop = true }
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
     }
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -137,9 +137,9 @@ fun ReconApp() {
     var pinInput by remember { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.domain.ScanInput?>(null) }
     var newCaseFor by remember { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.domain.ScanInput?>(null) }
     val pinCases: vip.ringling.recon.ui.cases.CasesViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
-    val pinState by pinCases.state.collectAsStateWithLifecycle()
     val radarVm: vip.ringling.recon.ui.radar.RadarViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
-    val radarState by radarVm.state.collectAsStateWithLifecycle()
+    // Only the armed count is needed out here; collecting the whole state recomposed the app on every keystroke in the search box.
+    val armed by radarVm.armed.collectAsStateWithLifecycle()
     // Shared text, selected text, mailto:/tel: links and the clipboard shortcut fill the Radar's search box (never searched on their own).
     val incomingText by main.prefill.collectAsStateWithLifecycle()
     LaunchedEffect(incomingText) { incomingText?.let { radarVm.prefill(it); main.consumePrefill(); nav.goTab(Tab.HOME) } }
@@ -147,12 +147,13 @@ fun ReconApp() {
         radarVm.events.collect { e ->
             when (e) {
                 vip.ringling.recon.ui.radar.RadarEvent.OpenLive -> nav.navigate("results") { launchSingleTop = true }
-                is vip.ringling.recon.ui.radar.RadarEvent.OpenRecord -> nav.navigate("results/${e.id}")
+                is vip.ringling.recon.ui.radar.RadarEvent.OpenRecord -> nav.navigate("results/${e.id}") { launchSingleTop = true }
             }
         }
     }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     pinInput?.let { input ->
-        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        val pinState by pinCases.state.collectAsStateWithLifecycle()
         vip.ringling.recon.ui.cases.PinToCaseSheet(
             input.raw, input.type, pinState.cases,
             onPick = { c -> main.pin(c.file.id, input); pinInput = null; scope.launch { snackbar.showSnackbar("Pinned to ${c.file.name}") } },
@@ -165,8 +166,13 @@ fun ReconApp() {
     val firstRun by main.firstRun.collectAsStateWithLifecycle()
     if (firstRun) vip.ringling.recon.ui.settings.WelcomeDialog(onSetupKeys = { main.dismissWelcome(); nav.goTab(Tab.SETTINGS) }, onSkip = main::dismissWelcome)
     val batch by main.batch.collectAsStateWithLifecycle()
-    if (batch.active) vip.ringling.recon.ui.log.RescanSheet(batch, onClose = main::dismissBatch, onCancel = main::cancelBatch)
+    // Swiped away while running: the scans go on, and the sheet comes back with the results.
+    var batchHidden by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(batch.running) { batchHidden = false }
+    if (batch.active && !batchHidden) vip.ringling.recon.ui.log.RescanSheet(batch, onClose = main::dismissBatch, onCancel = main::cancelBatch, onHide = { batchHidden = true })
+    fun rescan(inputs: List<vip.ringling.recon.domain.ScanInput>) { batchHidden = false; main.rescanAll(inputs) }
     if (showLoadout) {
+        val radarState by radarVm.state.collectAsStateWithLifecycle()
         vip.ringling.recon.ui.radar.LoadoutSheet(radarState.enabled, radarState.autoPick, radarVm::toggle, radarVm::setAuto, onDismiss = { showLoadout = false })
     }
 
@@ -189,8 +195,8 @@ fun ReconApp() {
                     composable(Tab.HOME.route) {
                         RadarRoute(nav, expanded, pad, onLoadout = { showLoadout = true })
                     }
-                    composable("results") { ResultsEntry(nav, actions, pad, expanded) { pinInput = it } }
-                    composable("results/{id}") { ResultsEntry(nav, actions, pad, expanded) { pinInput = it } }
+                    composable("results") { ResultsEntry(nav, actions, pad, expanded, null) { pinInput = it } }
+                    composable("results/{id}") { entry -> ResultsEntry(nav, actions, pad, expanded, entry.arguments?.getString("id")) { pinInput = it } }
                     composable(Tab.HISTORY.route) {
                         val vm: vip.ringling.recon.ui.log.LogViewModel = hiltViewModel()
                         val st by vm.state.collectAsStateWithLifecycle()
@@ -198,10 +204,10 @@ fun ReconApp() {
                             st,
                             vip.ringling.recon.ui.log.LogActions(
                                 onMode = vm::setMode,
-                                onOpenTarget = { t -> if (t.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(t.value, t.type)) else nav.navigate("results/${t.latest.id}") },
-                                onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") },
+                                onOpenTarget = { t -> if (t.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(t.value, t.type)) else nav.navigate("results/${t.latest.id}") { launchSingleTop = true } },
+                                onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") { launchSingleTop = true } },
                                 onDelete = { vm.deleteTarget(it) }, onClearAll = vm::clearAll, onUndoClear = vm::undoClear,
-                                onRescanAll = { main.rescanAll(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
+                                onRescanAll = { rescan(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
                             ),
                             contentPadding = pad,
                         )
@@ -335,35 +341,35 @@ fun ReconApp() {
                         )
                     }
                     composable(Tab.CASES.route) {
-                        val newCase by main.newCaseRequests.collectAsStateWithLifecycle()
-                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, null, { id -> nav.navigate("cases/$id") }) {}
-                        else vip.ringling.recon.ui.cases.CasesRoute(pad, newCase) { id -> nav.navigate("cases/$id") }
+                        val newCase by main.newCaseRequested.collectAsStateWithLifecycle()
+                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, main::consumeNewCase, null, { id -> nav.navigate("cases/$id") }) {}
+                        else vip.ringling.recon.ui.cases.CasesRoute(pad, newCase, main::consumeNewCase) { id -> nav.navigate("cases/$id") { launchSingleTop = true } }
                     }
                     composable("cases/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
                         val detail: @Composable () -> Unit = {
                             vip.ringling.recon.ui.cases.CaseDetailRoute(
                                 if (expanded) PaddingValues(top = pad.calculateTopPadding(), bottom = pad.calculateBottomPadding()) else pad, actions,
-                                onBack = { nav.popBackStack() }, onChanges = { cid -> nav.navigate("cases/$cid/changes") },
-                                onOpenScan = { st -> if (st.latest == null || st.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(st.target.value, st.target.type)) else nav.navigate("results/${st.latest!!.id}") },
-                                onRun = { q -> main.requestSearch(q) }, wide = expanded, onRescan = main::rescanAll,
+                                onBack = { nav.back() }, onChanges = { cid -> nav.navigate("cases/$cid/changes") { launchSingleTop = true } },
+                                onOpenScan = { st -> if (st.latest == null || st.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(st.target.value, st.target.type)) else nav.navigate("results/${st.latest!!.id}") { launchSingleTop = true } },
+                                onRun = { q -> main.requestSearch(q) }, wide = expanded, onRescan = ::rescan,
                             )
                         }
                         if (expanded) {
-                            val newCase by main.newCaseRequests.collectAsStateWithLifecycle()
-                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
+                            val newCase by main.newCaseRequested.collectAsStateWithLifecycle()
+                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, main::consumeNewCase, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
                         } else detail()
                     }
-                    composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.popBackStack() }) }
-                    composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.popBackStack() }) }
-                    composable("finding/{id}") {
+                    composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.back() }) }
+                    composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.back() }) }
+                    composable("finding/{id}?record={record}", arguments = listOf(androidx.navigation.navArgument("record") { nullable = true; defaultValue = null })) {
                         val vm: DetailViewModel = hiltViewModel()
                         val f by vm.finding.collectAsStateWithLifecycle()
                         val handledSet by vm.handled.collectAsStateWithLifecycle()
                         val doneSteps by vm.doneSteps.collectAsStateWithLifecycle()
                         CompositionLocalProvider(LocalSharedScopes provides SharedScopes(this@SharedTransitionLayout, this)) {
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep), onBack = { nav.popBackStack() }, contentPadding = pad, handled = vip.ringling.recon.data.HandledRepository.keyOf(it) in handledSet, doneSteps = doneSteps) }
+                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep), onBack = { nav.back() }, contentPadding = pad, handled = vip.ringling.recon.data.HandledRepository.keyOf(it) in handledSet, doneSteps = doneSteps) }
                             }
                         }
                     }
@@ -375,7 +381,7 @@ fun ReconApp() {
 
         AppShell(
             selected = topLevel, useRail = useRail, snackbar = snackbar,
-            onTab = { nav.goTab(it) }, armed = radarState.armed, onLoadout = { showLoadout = true }, content = content,
+            onTab = { nav.goTab(it) }, armed = armed, onLoadout = { showLoadout = true }, content = content,
         )
     }
 }
@@ -411,18 +417,24 @@ fun AppShell(
 private fun NavHostController.goTab(tab: Tab) = navigate(tab.route) {
     popUpTo(Tab.HOME.route) { saveState = true }
     launchSingleTop = true
-    restoreState = true
+    // Radar is the start destination, so "restoring" it would bring back the results that were open on top of it instead of the radar itself.
+    restoreState = tab != Tab.HOME
+}
+
+/** Back, once: a second tap while the screen is still sliding away must not close the one below it too (or leave an empty app). */
+private fun NavHostController.back() {
+    if (previousBackStackEntry != null && currentBackStackEntry?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) popBackStack()
 }
 
 fun recordStatuses(r: vip.ringling.recon.domain.ScanRecord) =
     r.findings.map { it.module }.distinct().sortedBy { it.ordinal }.associateWith { ModuleStatus.DONE }
 
 @Composable
-private fun ResultsEntry(nav: NavHostController, actions: ReconActions, pad: PaddingValues, wide: Boolean, onPin: (vip.ringling.recon.domain.ScanInput) -> Unit) {
+private fun ResultsEntry(nav: NavHostController, actions: ReconActions, pad: PaddingValues, wide: Boolean, recordId: String?, onPin: (vip.ringling.recon.domain.ScanInput) -> Unit) {
     vip.ringling.recon.ui.results.ResultsRoute(
-        pad, onBack = { nav.popBackStack() }, onFinding = { f -> nav.navigate("finding/${f.id}") },
+        pad, onBack = { nav.back() }, onFinding = { f -> nav.navigate("finding/${android.net.Uri.encode(f.id)}" + recordId?.let { "?record=${android.net.Uri.encode(it)}" }.orEmpty()) { launchSingleTop = true } },
         onExport = { st -> st.input?.let { actions.exportScan(it, st.findings) } }, onPin = { st -> st.input?.let(onPin) }, onPivot = actions.detail.onPivot,
-        onReport = { st -> st.input?.let { i -> val now = System.currentTimeMillis(); if (actions.redacted) actions.saveFile("recon-summary.pdf", vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(st.findings))) else actions.saveFile(vip.ringling.recon.domain.ScanReport.fileName(i, now), vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.ScanReport.markdown(i, st.findings, now), vip.ringling.recon.domain.ScanReport.cover(i, st.findings, now))) } },
+        onReport = { st -> st.input?.let { i -> val now = System.currentTimeMillis(); if (actions.redacted) actions.buildFile("recon-summary.pdf") { vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(st.findings)) } else actions.buildFile(vip.ringling.recon.domain.ScanReport.fileName(i, now)) { vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.ScanReport.markdown(i, st.findings, now), vip.ringling.recon.domain.ScanReport.cover(i, st.findings, now)) } } },
         wide = wide,
     )
 }
@@ -437,12 +449,12 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
     var showAddress by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showAddress) vip.ringling.recon.ui.radar.AddressSearchDialog(onSearch = { q -> showAddress = false; vm.searchAddress(q) }, onDismiss = { showAddress = false })
-    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri -> uri?.let { vm.analyzePhoto(it.toString()) } }
+    val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.analyzePhoto(it.toString()) } }
     vip.ringling.recon.ui.radar.RadarScreen(
         st,
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
-            onPhoto = { pickPhoto.launch("image/*") }, onNewCase = { main.requestNewCase(); nav.goTab(Tab.CASES) }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
+            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onNewCase = { main.requestNewCase(); nav.goTab(Tab.CASES) }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
             onStorageDetails = { nav.goTab(Tab.SETTINGS) },
         ),
         contentPadding = pad, wide = expanded,

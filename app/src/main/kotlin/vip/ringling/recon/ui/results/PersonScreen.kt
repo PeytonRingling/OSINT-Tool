@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,7 +44,7 @@ fun PersonScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modif
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { ResultsHeader(state, actions) }
-            if (state.running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = sig.signal, trackColor = sig.ledOff) }
+            if (state.running) item { RunningBar(actions.onStop) }
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Text(matches.size.toString(), color = sig.signal, style = ReconType.numeral.copy(fontSize = 72.sp, lineHeight = 58.sp))

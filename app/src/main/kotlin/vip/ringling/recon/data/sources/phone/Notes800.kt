@@ -12,8 +12,14 @@ data class NotesResult(
 
 /** 800notes.com: a free, community-written caller-report database. Page 1 only; comments are unverified. */
 object Notes800 {
+    private val phoneInTitle = Regex("""\d{3}-?\d{3}-?\d{4}""")
+
     fun parse(html: String): NotesResult {
         val doc = Jsoup.parse(html)
+        // A bot check or an error page has no reports either: only the site's own pages may say "nobody reported this number".
+        if (html.isNotBlank() && doc.selectFirst("#notes, .oos_contlet, .oos_pager, .oos_contletList") == null && !doc.title().contains(phoneInTitle)) {
+            throw java.io.IOException("800notes sent an unexpected page")
+        }
         val reports = doc.select("li.oos_contlet").map { li ->
             CallerReport(
                 date = li.selectFirst("time[datetime]")?.attr("datetime")?.take(10),

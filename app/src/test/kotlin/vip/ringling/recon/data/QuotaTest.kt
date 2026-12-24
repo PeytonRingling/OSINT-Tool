@@ -93,7 +93,7 @@ class NamePermutationTest {
 
     @Test fun personSearchGetsUsernamePivots() {
         val f = Variants.finding(ScanInput("Jane Doe", InputType.PERSON))!!
-        assertTrue(f.pivots.map { it.query }.containsAll(listOf("janedoe", "jdoe", "jane.doe")))
+        assertTrue(f.pivots.map { it.query }.containsAll(listOf("janedoe", "jdoe", "@jane.doe")))
         assertTrue("guesses" in f.detail)
     }
 }

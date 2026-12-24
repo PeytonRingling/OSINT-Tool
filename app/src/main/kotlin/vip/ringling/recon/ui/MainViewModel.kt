@@ -5,11 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.stateIn
 import vip.ringling.recon.data.HistoryRepository
@@ -38,10 +39,11 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun backupSaved(partial: Boolean) { viewModelScope.launch { settingsRepo.recordBackup(partial) } }
     fun dismissWelcome() { viewModelScope.launch { settingsRepo.setOnboarded() } }
-    /** Bumped when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
-    private val _newCase = kotlinx.coroutines.flow.MutableStateFlow(0)
-    val newCaseRequests: StateFlow<Int> = _newCase
-    fun requestNewCase() { _newCase.value += 1 }
+    /** Set when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
+    private val _newCase = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val newCaseRequested: StateFlow<Boolean> = _newCase
+    fun requestNewCase() { _newCase.value = true }
+    fun consumeNewCase() { _newCase.value = false }
 
     /** Pin a scanned target to a case (only the target is kept, never findings). */
     fun pin(caseId: String, input: vip.ringling.recon.domain.ScanInput) { viewModelScope.launch { caseFiles.addTarget(caseId, input.type, input.raw) } }
@@ -86,10 +88,21 @@ class DetailViewModel @Inject constructor(
     fun setHandled(f: Finding, on: Boolean) { viewModelScope.launch { handledRepo.set(f, on) } }
     val doneSteps: StateFlow<Set<String>> = handledRepo.doneSteps.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
     fun setStep(f: Finding, index: Int, done: Boolean, total: Int) { viewModelScope.launch { handledRepo.setStep(f, index, done, total) } }
-    val finding: StateFlow<Finding?> = combine(controller.session, history.records) { s, recs ->
-        s?.findings?.firstOrNull { it.id == id }
-            ?: recs.firstNotNullOfOrNull { r -> r.findings.firstOrNull { it.id == id } }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** Set when the finding was opened from a saved scan. Finding ids repeat across scans ("DOMAIN-rdap"), so the id alone could show another target's data. */
+    private val recordId: String? = handle["record"]
+    val finding: StateFlow<Finding?> = flow {
+        if (recordId != null) { emit(history.find(recordId)?.findings?.firstOrNull { it.id == id }); return@flow }
+        var shown: Finding? = null
+        controller.session.collect { s ->
+            shown = when {
+                s != null -> s.findings.firstOrNull { it.id == id } ?: shown
+                // The app was restarted on this screen: the scan it came from is the newest saved one.
+                shown == null -> history.records.first().firstOrNull()?.findings?.firstOrNull { it.id == id }
+                else -> null
+            }
+            emit(shown)
+        }
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
 @HiltViewModel

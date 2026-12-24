@@ -44,8 +44,9 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
     }
 
     companion object {
+        private const val HEX = "0123456789abcdef"
         /** Stable key from the finding's module, id, title and detail. */
         fun keyOf(f: Finding): String =
-            java.security.MessageDigest.getInstance("SHA-256").digest("${f.module}|${f.id}|${f.title}|${f.detail}".toByteArray()).take(12).joinToString("") { "%02x".format(it) }
+            java.security.MessageDigest.getInstance("SHA-256").digest("${f.module}|${f.id}|${f.title}|${f.detail}".toByteArray()).let { d -> buildString(24) { for (i in 0 until 12) { val b = d[i].toInt() and 0xff; append(HEX[b shr 4]).append(HEX[b and 15]) } } }
     }
 }

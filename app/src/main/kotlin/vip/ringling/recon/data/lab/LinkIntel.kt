@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.lab
 
+import vip.ringling.recon.data.net.textCapped
 import java.time.Duration
 import java.time.Instant
 import javax.inject.Inject
@@ -39,7 +40,7 @@ class LinkIntel(private val http: Http, private val doh: DohClient, private val 
         val normal = doh.query(h, DnsType.A).map { it.data }
         val secure = securityDoh.query(h, DnsType.A).map { it.data }
         return when {
-            normal.isNotEmpty() && secure.isNotEmpty() && secure.all { it == "0.0.0.0" } -> Flag(Severity.EXPOSED, "Blocked as malicious by Cloudflare's security DNS (known malware or phishing).")
+            secure.isNotEmpty() && secure.all { it == BLOCKED } && (normal.isEmpty() || normal.any { it != BLOCKED }) -> Flag(Severity.EXPOSED, "Blocked as malicious by Cloudflare's security DNS (known malware or phishing).")
             normal.isEmpty() && secure.isEmpty() -> Flag(Severity.INFO, "This name doesn't resolve: it may not exist, or was taken down.")
             else -> Flag(Severity.CLEAN, "Not on Cloudflare's malware/phishing block list (that list isn't complete).")
         }
@@ -48,16 +49,18 @@ class LinkIntel(private val http: Http, private val doh: DohClient, private val 
     private suspend fun ageFlag(h: String): Flag {
         val body = http.execute(Request.Builder().url("$rdapBase/domain/${registrable(h)}").header("Accept", "application/rdap+json").build()) { r ->
             if (r.code != 200) throw HttpException(r.code, "RDAP returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         val reg = registrationDate(body) ?: return Flag(Severity.INFO, "No registration date is published for this domain.")
         return ageFlag(reg, Instant.now())
     }
 
     companion object {
-        /** The registered domain ("login.example.co.uk" → "example.co.uk"), using the same two-part suffix list as the look-alike check. */
-        fun registrable(host: String): String =
-            vip.ringling.recon.data.sources.domain.LookalikeGenerator.split(host)?.let { (name, suffix) -> "$name.$suffix" } ?: host.split('.').takeLast(2).joinToString(".")
+        /** What the filtering resolver answers for a name it blocks. */
+        private const val BLOCKED = "0.0.0.0"
+
+        /** The registered domain ("login.example.co.uk" → "example.co.uk"), by the app's shared rule. */
+        fun registrable(host: String): String = vip.ringling.recon.domain.DomainNames.registrable(host)
 
         fun registrationDate(rdapJson: String): Instant? = runCatching {
             ((Json.parseToJsonElement(rdapJson).jsonObject["events"] as? JsonArray).orEmpty()).firstNotNullOfOrNull { e ->

@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.network
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.InetAddress
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -24,6 +25,7 @@ import vip.ringling.recon.domain.Confidence
 import vip.ringling.recon.domain.Fact
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.GeoPoint
+import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.Link
 import vip.ringling.recon.domain.ModuleId
@@ -50,7 +52,7 @@ class IpSource @Inject constructor(private val http: Http, private val endpoints
             }
         }
         suspend fun get(url: String, accept: String? = null): String = http.execute(Request.Builder().url(url).apply { accept?.let { header("Accept", it) } }.build()) { r ->
-            if (r.code == 404) "" else if (r.code != 200) throw HttpException(r.code, "HTTP ${r.code}") else r.body.string()
+            if (r.code == 404) "" else if (r.code != 200) throw HttpException(r.code, "HTTP ${r.code}") else r.textCapped()
         }
         check("rdap", "RDAP") { IpAnalysis.rdap(ip, get("${endpoints.rdap}/ip/$ip", "application/rdap+json")) }
         check("geo", "IP geolocation") { IpAnalysis.ipinfo(ip, get("${endpoints.ipinfo}/$ip/json")) }
@@ -59,7 +61,8 @@ class IpSource @Inject constructor(private val http: Http, private val endpoints
             val b = get("${endpoints.internetDb}/$ip")
             if (b.isBlank()) null else DomainExtras.internetDb(ip, b)
         }
-        check("tor", "Tor exit list") { IpAnalysis.tor(ip, get(endpoints.torList)) }
+        // The list holds IPv4 exits only, so it says nothing about an IPv6 address.
+        check("tor", "Tor exit list") { if (':' in ip) null else IpAnalysis.tor(ip, get(endpoints.torList)) }
         send(IpAnalysis.links(ip))
     }
 }
@@ -67,7 +70,11 @@ class IpSource @Inject constructor(private val http: Http, private val endpoints
 object IpAnalysis {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
+    private val ipv4Line = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
     fun reservedReason(ip: String): String? {
+        // Checked first: getByName on anything that isn't a literal address would ask the system's DNS about it.
+        if (InputDetector.detect(ip) != InputType.IP) return "Not a valid IP address."
         val a = runCatching { InetAddress.getByName(ip) }.getOrNull() ?: return "Not a valid IP address."
         return when {
             a.isAnyLocalAddress -> "Unspecified address."
@@ -76,6 +83,7 @@ object IpAnalysis {
             a.isLinkLocalAddress -> "Link-local address."
             a.isMulticastAddress -> "Multicast address."
             ip.startsWith("100.") && (ip.split('.').getOrNull(1)?.toIntOrNull() in 64..127) -> "Carrier-grade NAT range (100.64.0.0/10): shared inside a provider's network."
+            vip.ringling.recon.data.lab.LinkTracer.isPrivate(a) -> "Private (unique local) address: only meaningful inside a local network."
             else -> null
         }
     }
@@ -86,12 +94,7 @@ object IpAnalysis {
         else a.reversed().joinToString(".") { "%x.%x".format(it.toInt() and 0x0F, (it.toInt() shr 4) and 0x0F) } + ".ip6.arpa"
     }
 
-    private fun registrableDomain(host: String): String? {
-        val parts = host.trim('.').split('.')
-        if (parts.size < 2) return null
-        val twoLevel = setOf("co", "com", "org", "net", "gov", "ac").contains(parts[parts.size - 2]) && parts.last().length == 2
-        return parts.takeLast(if (twoLevel && parts.size >= 3) 3 else 2).joinToString(".")
-    }
+    private fun registrableDomain(host: String): String? = vip.ringling.recon.domain.DomainNames.split(host)?.let { (name, suffix) -> "$name.$suffix" }
 
     fun ptr(ip: String, names: List<String>): Finding = if (names.isEmpty()) {
         Finding("NETWORK-ptr", ModuleId.NETWORK, "No reverse DNS", "$ip has no PTR record.", Severity.INFO)
@@ -158,6 +161,8 @@ object IpAnalysis {
     }
 
     fun tor(ip: String, list: String): Finding? {
+        // An empty or replaced page is not a list this address is missing from.
+        if (list.lineSequence().none { ipv4Line.matches(it.trim()) }) throw java.io.IOException("The exit list could not be read")
         val isExit = list.lineSequence().any { it.trim() == ip }
         return if (isExit) Finding("NETWORK-tor", ModuleId.NETWORK, "Tor exit node", "This address is on the Tor Project's public exit list: traffic from it is anonymised and not tied to one person.", Severity.EXPOSED, confidence = Confidence.HIGH, url = "https://check.torproject.org/torbulkexitlist", tags = listOf("Tor"))
         else Finding("NETWORK-tor", ModuleId.NETWORK, "Not a Tor exit node", "Not on the Tor Project's current exit list.", Severity.CLEAN, confidence = Confidence.HIGH)

@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.identity
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.URLEncoder
 import java.security.MessageDigest
 import javax.inject.Inject
@@ -24,6 +25,7 @@ import vip.ringling.recon.data.net.Http
 import vip.ringling.recon.domain.Confidence
 import vip.ringling.recon.domain.Fact
 import vip.ringling.recon.domain.Finding
+import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.ModuleId
 import vip.ringling.recon.domain.Link
@@ -36,14 +38,16 @@ import vip.ringling.recon.domain.Severity
 class RateLimiter(maxConcurrent: Int, private val minIntervalMs: Long) {
     val permits = Semaphore(maxConcurrent)
     private val gate = Mutex()
-    private var last = 0L
+    private var last: Long? = null
+
+    private fun now() = System.nanoTime() / 1_000_000
 
     suspend fun <T> run(block: suspend () -> T): T = permits.withPermit {
         if (minIntervalMs > 0) {
             gate.withLock {
-                val wait = last + minIntervalMs - System.currentTimeMillis()
+                val wait = last?.let { it + minIntervalMs - now() } ?: 0L // monotonic: a clock change must not stall the sweep
                 if (wait > 0) delay(wait)
-                last = System.currentTimeMillis()
+                last = now()
             }
         }
         block()
@@ -125,7 +129,7 @@ class IdentitySource @Inject constructor(
                                 confidence = site.confidence,
                                 imageUrl = ex?.avatar, imageLargeUrl = ex?.avatar,
                                 facts = ex?.facts?.map { Fact(it.first, it.second) }.orEmpty(),
-                                pivots = handleLinks.map { Pivot("Search @$it", it) },
+                                pivots = handleLinks.map { Pivot("Search @$it", InputDetector.handleQuery(it)) },
                             ),
                         )
                     }
@@ -159,7 +163,7 @@ class IdentitySource @Inject constructor(
         val linked = profiles.flatMap { (site, ex) -> ex.handles.filter { !it.equals(username, true) }.map { it to site } }.groupBy({ it.first }, { it.second })
         if (linked.isNotEmpty()) {
             facts += Fact("Linked handles", linked.entries.joinToString("\n") { (h, sites) -> "$h (via ${sites.distinct().sorted().joinToString(", ")})" })
-            linked.keys.take(8).forEach { pivots += Pivot("Search @$it", it) }
+            linked.keys.take(8).forEach { pivots += Pivot("Search @$it", InputDetector.handleQuery(it)) }
         }
         val names = collect("Name").keys
         val links = avatars.map { (site, url) ->
@@ -288,7 +292,7 @@ class IdentitySource @Inject constructor(
     internal suspend fun wordpress(email: String): Probe {
         val req = Request.Builder().url("${endpoints.wordpress}/rest/v1.1/users/${URLEncoder.encode(email, "UTF-8")}/auth-options").build()
         return http.execute(req) { r ->
-            val body = r.body.string()
+            val body = r.textCapped()
             when {
                 r.code == 403 && "email_login_not_allowed" in body -> Probe.Found
                 r.code == 404 && "unknown_user" in body -> Probe.Absent
@@ -303,7 +307,7 @@ class IdentitySource @Inject constructor(
         val req = Request.Builder().url("${endpoints.duolingo}/2017-06-30/users?email=${URLEncoder.encode(email, "UTF-8")}").build()
         return http.execute(req) { r ->
             if (r.code != 200) return@execute Probe.Inconclusive("HTTP ${r.code}")
-            val users = runCatching { Json.parseToJsonElement(r.body.string()).jsonObject["users"] as? kotlinx.serialization.json.JsonArray }.getOrNull()
+            val users = runCatching { Json.parseToJsonElement(r.textCapped()).jsonObject["users"] as? kotlinx.serialization.json.JsonArray }.getOrNull()
             when { users == null -> Probe.Inconclusive("unexpected response"); users.isEmpty() -> Probe.Absent; else -> Probe.Found }
         }
     }
@@ -314,7 +318,7 @@ class IdentitySource @Inject constructor(
         val req = Request.Builder().url("${endpoints.spotify}/signup/public/v1/account?validate=1&email=$enc").build()
         return http.execute(req) { r ->
             if (r.code != 200) return@execute Probe.Inconclusive("HTTP ${r.code}")
-            val status = runCatching { Json.parseToJsonElement(r.body.string()).jsonObject["status"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() }.getOrNull()
+            val status = runCatching { Json.parseToJsonElement(r.textCapped()).jsonObject["status"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() }.getOrNull()
             when (status) { 20 -> Probe.Found; 1 -> Probe.Absent; else -> Probe.Inconclusive("unexpected response") }
         }
     }

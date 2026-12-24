@@ -1,5 +1,7 @@
 package vip.ringling.recon.domain
 
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
 /** One observation from a Lab tool: [severity] EXPOSED = a red flag, INFO = worth a look, CLEAN = fine. */
 data class Flag(val severity: Severity, val text: String)
 
@@ -33,8 +35,8 @@ object HeaderAnalyzer {
     /** The address that really sent it: the last <...> group, else the last address-looking text (a quoted display name can contain another address). */
     private fun domainOf(s: String?) = s?.let { addr.findAll(it).lastOrNull()?.groupValues?.get(1)?.lowercase() }
     private fun isPrivate(ip: String) = ip.startsWith("10.") || ip.startsWith("127.") || ip.startsWith("192.168.") || ip.startsWith("169.254.") || Regex("""^172\.(1[6-9]|2\d|3[01])\.""").containsMatchIn(ip)
-    /** example.co.uk and mail.example.co.uk count as the same organisation; this keeps the last two labels (good enough for a heuristic). */
-    private fun base(d: String?) = d?.split('.')?.takeLast(2)?.joinToString(".")
+    /** example.co.uk and mail.example.co.uk count as the same organisation. */
+    private fun base(d: String?) = d?.let(DomainNames::registrable)
 
     fun analyze(raw: String): HeaderReport? {
         val h = parse(raw)
@@ -95,7 +97,7 @@ object LinkAnalysis {
     private val shorteners = setOf("bit.ly", "t.co", "tinyurl.com", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "t.ly", "rb.gy", "lnkd.in")
     private val ipHost = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
 
-    fun host(url: String): String? = runCatching { java.net.URI(url.trim()).host?.lowercase() }.getOrNull()
+    fun host(url: String): String? = url.trim().toHttpUrlOrNull()?.host
 
     fun analyze(chain: List<String>, failed: Boolean = false): List<Flag> {
         if (chain.isEmpty()) return emptyList()
@@ -107,7 +109,7 @@ object LinkAnalysis {
         if (hosts.distinct().size > 2) flags += Flag(Severity.INFO, "Passes through ${hosts.distinct().size} different sites on the way.")
         if (lastHost != null && ipHost.matches(lastHost)) flags += Flag(Severity.EXPOSED, "Ends at a bare IP address, not a named site.")
         if (hosts.any { it.contains("xn--") }) flags += Flag(Severity.EXPOSED, "Uses an internationalised (xn--) domain, a common look-alike trick.")
-        if (chain.any { runCatching { java.net.URI(it).userInfo != null }.getOrDefault(false) }) flags += Flag(Severity.EXPOSED, "Contains user@host trickery: the text before the @ is not the site.")
+        if (chain.any { it.trim().toHttpUrlOrNull()?.let { u -> u.username.isNotEmpty() || u.password.isNotEmpty() } == true }) flags += Flag(Severity.EXPOSED, "Contains user@host trickery: the text before the @ is not the site.")
         if (last.startsWith("http://", true)) flags += Flag(Severity.INFO, "Final page is not encrypted (http, not https).")
         if (lastHost != null && lastHost.count { it == '.' } >= 4) flags += Flag(Severity.INFO, "Very long host name ($lastHost); the real domain is its last two parts.")
         if (failed) flags += Flag(Severity.INFO, "The chain stopped early (timeout or error), so the final destination is unknown.")

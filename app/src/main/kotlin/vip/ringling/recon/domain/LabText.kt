@@ -11,25 +11,31 @@ object ScamCheck {
     private val urgency = listOf("urgent", "immediately", "within 24 hours", "act now", "final notice", "last warning", "expires today", "right away", "asap")
     private val threat = listOf("suspended", "locked", "disabled", "unauthorized", "unusual activity", "will be closed", "legal action", "arrest", "penalty", "deactivated")
     private val credentials = listOf("verify your account", "confirm your identity", "enter your password", "login", "log in", "sign in", "update your payment", "confirm your details", "security code", "one-time code", "otp", "pin")
-    private val money = listOf("gift card", "wire transfer", "bitcoin", "crypto", "western union", "bank transfer", "refund", "invoice", "payment failed", "you have won", "prize", "lottery", "inheritance")
+    private val money = listOf("gift card", "wire transfer", "bitcoin", "crypto", "cryptocurrency", "western union", "bank transfer", "refund", "invoice", "payment failed", "you have won", "prize", "lottery", "inheritance")
     private val secrecy = listOf("don't tell", "do not tell", "keep this secret", "confidential", "between us")
     private val brands = mapOf("paypal" to "paypal.com", "amazon" to "amazon.com", "apple" to "apple.com", "microsoft" to "microsoft.com", "google" to "google.com", "netflix" to "netflix.com", "usps" to "usps.com", "fedex" to "fedex.com", "ups" to "ups.com", "dhl" to "dhl.com", "irs" to "irs.gov", "chase" to "chase.com", "wells fargo" to "wellsfargo.com", "bank of america" to "bankofamerica.com", "coinbase" to "coinbase.com", "venmo" to "venmo.com")
+
+    private val webScheme = Regex("(?i)^https?://")
+    private val patterns = java.util.concurrent.ConcurrentHashMap<String, Regex>()
+
+    /** Whole words only (with a plain ending): "pin" is not in "shopping", "ups" is not in "groups" and "locked" is not in "unlocked". */
+    private fun mentions(text: String, cue: String) = patterns.getOrPut(cue) { Regex("(?<![a-z0-9])" + Regex.escape(cue) + "(?:s|es|ed)?(?![a-z0-9])") }.containsMatchIn(text)
 
     fun analyze(text: String): ScamReport {
         val t = text.lowercase()
         val links = url.findAll(text).map { it.value.trimEnd('.', ',', ';', '!', '?') }.distinct().toList()
         val flags = mutableListOf<Flag>(); var score = 0
         fun cue(list: List<String>, label: String, pts: Int, sev: Severity = Severity.INFO) {
-            val hit = list.filter { it in t }
+            val hit = list.filter { mentions(t, it) }
             if (hit.isNotEmpty()) { flags += Flag(sev, "$label: ${hit.take(3).joinToString(", ") { "\"$it\"" }}."); score += pts }
         }
         cue(urgency, "Pressure to act fast", 2); cue(threat, "Threat of losing something", 2); cue(credentials, "Asks you to sign in or share a code", 3, Severity.EXPOSED)
         cue(money, "Money, prizes or hard-to-trace payment", 2); cue(secrecy, "Asks for secrecy", 3, Severity.EXPOSED)
         links.forEach { l ->
-            val h = LinkAnalysis.host("https://" + l.removePrefix("https://").removePrefix("http://"))?.removePrefix("www.").orEmpty()
+            val h = LinkAnalysis.host("https://" + l.replace(webScheme, ""))?.removePrefix("www.").orEmpty()
             val tricks = LinkAnalysis.analyze(listOf(if (l.startsWith("http", true)) l else "https://$l")).filter { it.severity != Severity.CLEAN }
             if (tricks.isNotEmpty()) { flags += Flag(Severity.EXPOSED, "Link $h: ${tricks.first().text}"); score += 3 }
-            brands.forEach { (name, real) -> if (name in t && h.isNotEmpty() && !(h == real || h.endsWith(".$real"))) { flags += Flag(Severity.EXPOSED, "Mentions $name but the link goes to $h, not $real."); score += 4 } }
+            brands.forEach { (name, real) -> if (mentions(t, name) && h.isNotEmpty() && !(h == real || h.endsWith(".$real"))) { flags += Flag(Severity.EXPOSED, "Mentions $name but the link goes to $h, not $real."); score += 4 } }
             if (h.split('.').lastOrNull() in setOf("top", "xyz", "click", "link", "info", "ru", "cn")) { flags += Flag(Severity.INFO, "Link ends in .${h.substringAfterLast('.')}, a suffix often used by throwaway sites."); score += 1 }
         }
         if (Regex("""\b(?:\+?\d[\d\s().-]{8,}\d)\b""").containsMatchIn(text) && (t.contains("call") || t.contains("text us"))) { flags += Flag(Severity.INFO, "Asks you to call or text a number; scammers use this to dodge link checks."); score += 1 }

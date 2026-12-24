@@ -3,7 +3,13 @@ package vip.ringling.recon.data.net
 import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.OkHttpClient
@@ -43,10 +49,37 @@ class Http(val client: OkHttpClient = buildHttpClient()) {
      * Runs [block] (usually reading the body) on an IO thread. Without this, a caller on the main thread (a button's coroutine) would read the
      * response there and Android throws NetworkOnMainThreadException.
      */
-    suspend fun <T> execute(request: Request, block: (Response) -> T): T =
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            client.newCall(if (request.header("User-Agent") == null) request.newBuilder().header("User-Agent", USER_AGENT).build() else request).await().use(block)
+    suspend fun <T> execute(request: Request, block: (Response) -> T): T = execute(client, request, block)
+
+    /** For big downloads: the whole call may take as long as it needs, while a stalled connection still times out. */
+    suspend fun <T> download(request: Request, block: (Response) -> T): T = execute(downloads, request, block)
+
+    private val downloads by lazy { client.newBuilder().callTimeout(0, TimeUnit.SECONDS).build() }
+
+    private suspend fun <T> execute(client: OkHttpClient, request: Request, block: (Response) -> T): T = withContext(Dispatchers.IO) {
+        val call = client.newCall(if (request.header("User-Agent") == null) request.newBuilder().header("User-Agent", USER_AGENT).build() else request)
+        var finished = false
+        // await() only covers the wait for the headers. [block] reads the body with blocking IO, so a stopped scan has to cut that off too.
+        val watcher = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { if (!finished) call.cancel() } }
+        try {
+            call.await().use(block)
+        } catch (e: IOException) {
+            ensureActive() // cut off by cancellation: not a failed lookup
+            throw e
+        } finally {
+            finished = true
+            watcher.cancel()
         }
+    }
+}
+
+/** Largest text answer a lookup will hold in memory. A certificate log for a big domain can run to hundreds of megabytes. */
+const val MAX_TEXT_BYTES = 16L * 1024 * 1024
+
+/** The body as text, refusing (instead of running out of memory on) anything over [max] bytes. */
+fun Response.textCapped(max: Long = MAX_TEXT_BYTES): String {
+    if (body.source().request(max + 1)) throw IOException("The answer is too large to load on a phone (over ${max / (1024 * 1024)} MB)")
+    return body.string()
 }
 
 /** Browser-like UA for site probes: many sites 403 non-browser agents. Requests run from the user's own device. */

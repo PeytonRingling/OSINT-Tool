@@ -71,11 +71,10 @@ fun blipDescription(t: RadarTarget): String = when {
 fun RadarCanvas(targets: List<RadarTarget>, onTarget: (RadarTarget) -> Unit, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
     val anim = rememberAnimationsEnabled()
-    val transition = rememberInfiniteTransition(label = "radar")
-    val sweep by transition.animateFloat(0f, 360f, infiniteRepeatable(tween(8000, easing = LinearEasing)), label = "sweep")
-    val pulse by transition.animateFloat(0f, 1f, infiniteRepeatable(tween(2400)), label = "pulse")
-    val sweepAngle = if (anim) sweep else 35f
-    val pulseT = if (anim) pulse else 0f
+    // Kept as State and read only while drawing, so each frame redraws the canvas instead of recomposing the radar and its tap targets.
+    val transition = if (anim) rememberInfiniteTransition(label = "radar") else null
+    val sweep = transition?.animateFloat(0f, 360f, infiniteRepeatable(tween(8000, easing = LinearEasing)), label = "sweep")
+    val pulse = transition?.animateFloat(0f, 1f, infiniteRepeatable(tween(2400)), label = "pulse")
     // Declutter: at most the 12 newest targets are drawn (the Log has them all), and only the 3 newest carry a label.
     val blips = remember(targets) { RadarMath.place(targets.take(MAX_BLIPS)) }
     val labelled = remember(targets) { targets.take(LABELLED).map { it.key }.toSet() }
@@ -92,6 +91,8 @@ fun RadarCanvas(targets: List<RadarTarget>, onTarget: (RadarTarget) -> Unit, mod
         Canvas(
             Modifier.matchParentSize().semantics { contentDescription = "Radar of scanned targets. Closer to the center means higher risk. ${targets.size} targets." },
         ) {
+            val sweepAngle = sweep?.value ?: 35f
+            val pulseT = pulse?.value ?: 0f
             fun p(x: Double, y: Double) = Offset(ox + x.toFloat() * s, oy + y.toFloat() * s)
             val c = p(RadarMath.CX, RadarMath.CY)
             val dash = PathEffect.dashPathEffect(floatArrayOf(2f * s, 5f * s))

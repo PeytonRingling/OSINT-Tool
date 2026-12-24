@@ -43,6 +43,8 @@ class UpdateManager @Inject constructor(
     private val apkFile get() = File(context.cacheDir, "updates/Recon.apk")
 
     init {
+        // Left over from the previous update (a successful install replaces the running app before anything can clean up).
+        runCatching { apkFile.delete() }
         scope.launch {
             InstallEvents.results.collect { r ->
                 _state.value = if (r.success) UpdateState.Idle else UpdateState.Failed(r.message)
@@ -69,12 +71,14 @@ class UpdateManager @Inject constructor(
         // Token is optional: a public repo needs none, and a private one just fails quietly here.
         if (_state.value !is UpdateState.Idle) return
         scope.launch {
-            _state.value = try {
+            val found = try {
                 val info = repo.latest(keys.get(ApiKeyId.GITHUB))
                 if (UpdateRepository.isNewer(info.build, installedBuild)) UpdateState.Available(info) else UpdateState.UpToDate(installedBuild)
             } catch (e: Exception) {
                 UpdateState.Idle
             }
+            // The user may have pressed "Check" meanwhile: don't overwrite what that found.
+            _state.compareAndSet(UpdateState.Idle, found)
         }
     }
 

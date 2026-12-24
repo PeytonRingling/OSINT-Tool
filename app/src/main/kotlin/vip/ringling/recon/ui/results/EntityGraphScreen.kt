@@ -62,14 +62,14 @@ import vip.ringling.recon.ui.theme.ReconType
 fun EntityGraphDialog(model: EntityGraphModel, onPivot: (String) -> Unit, onDismiss: () -> Unit) {
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val sig = ReconTheme.signal
-        val measurer = rememberTextMeasurer()
+        val measurer = rememberTextMeasurer(cacheSize = 128) // up to ~55 labels per frame; the default of 8 re-measured them all
         val animate = rememberAnimationsEnabled()
         val layout = remember(model) { EntityGraph.layout(model) }
         val byId = remember(model) { model.nodes.associateBy { it.id } }
         // The graph unfolds from the centre on open.
         val open = remember { Animatable(if (animate) 0f else 1f) }
         LaunchedEffect(Unit) { if (animate) open.animateTo(1f, tween(900, easing = FastOutSlowInEasing)) }
-        val pulse = if (animate) androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "p").value else 0f
+        val pulseState = if (animate && model.weakest != null) androidx.compose.animation.core.rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(1400), androidx.compose.animation.core.RepeatMode.Reverse), label = "p") else null
         var zoom by remember { mutableFloatStateOf(1f) }
         var pan by remember { mutableStateOf(Offset.Zero) }
         var selected by remember { mutableStateOf<String?>(null) }
@@ -91,6 +91,7 @@ fun EntityGraphDialog(model: EntityGraphModel, onPivot: (String) -> Unit, onDism
                             ?.takeIf { n -> val q = layout[n.id]!!; hypot(c.x + q.first * unit - pt.x, c.y + q.second * unit - pt.y) <= 28.dp.toPx() }?.id
                     } },
             ) {
+                val pulse = pulseState?.value ?: 0f
                 val unit = minOf(size.width, size.height) / 5.2f * zoom
                 val c = Offset(size.width / 2f, size.height / 2f) + pan
                 fun at(id: String): Offset { val q = layout[id] ?: (0f to 0f); return Offset(c.x + q.first * unit * open.value, c.y + q.second * unit * open.value) }

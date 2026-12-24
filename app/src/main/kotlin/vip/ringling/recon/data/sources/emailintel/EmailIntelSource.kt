@@ -14,6 +14,7 @@ import vip.ringling.recon.data.sources.domain.DohClient
 import vip.ringling.recon.domain.Confidence
 import vip.ringling.recon.domain.Fact
 import vip.ringling.recon.domain.Finding
+import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.Link
 import vip.ringling.recon.domain.ModuleId
@@ -40,7 +41,12 @@ class EmailIntelSource @Inject constructor(
     private val doh = DohClient(http, endpoints.doh)
 
     override suspend fun run(input: ScanInput): Flow<Finding> = flow {
-        val mx = runCatching { doh.query(input.raw.substringAfter('@'), DnsType.MX).map { it.data.substringAfter(' ').trimEnd('.').lowercase() } }.getOrNull()
+        val domain = input.raw.substringAfter('@')
+        val mx = runCatching {
+            val hosts = doh.query(domain, DnsType.MX).map { it.data.substringAfter(' ').trimEnd('.').lowercase() }
+            // Without MX records mail goes to the domain's own address (RFC 5321 §5.1).
+            if (hosts.isEmpty() && (doh.query(domain, DnsType.A).isNotEmpty() || doh.query(domain, DnsType.AAAA).isNotEmpty())) listOf(domain.lowercase()) else hosts
+        }.getOrNull()
         emit(EmailAnalysis.analyze(input.raw, disposable.contains(input.raw.substringAfter('@')), mx))
     }
 }
@@ -65,10 +71,10 @@ object EmailAnalysis {
         val isFree = domain in free
         val isRole = base in roles
         val prov = mx?.let(::provider)
-        val noMail = mx != null && mx.isEmpty()
+        val noMail = mx != null && mx.all { it.isBlank() } // none at all, or the null MX "0 ." that says "no mail here"
         val flags = listOfNotNull(
             if (isDisposable) "Disposable domain" else null, if (isFree) "Free provider" else if (!isDisposable) "Custom domain" else null,
-            if (isRole) "Role account" else null, if (tag != null) "+tag alias" else null, if (noMail) "No MX records" else null,
+            if (isRole) "Role account" else null, if (tag != null) "+tag alias" else null, if (noMail) "No mail servers" else null,
         )
         val detail = buildList {
             add(flags.joinToString(" · "))
@@ -79,7 +85,7 @@ object EmailAnalysis {
             if (prov != null) add("Mail is handled by $prov.")
         }.joinToString("\n")
         val pivots = buildList {
-            if (base.length >= 3 && !isRole && '@' !in base) add(Pivot("Search username $base", base))
+            if (base.length >= 3 && !isRole && '@' !in base) add(Pivot("Search username $base", InputDetector.handleQuery(base)))
             if (canonical != null && canonical != "$base@$domain") add(Pivot("Breach check $canonical", canonical))
             if (tag != null) add(Pivot("Breach check $base@$domain", "$base@$domain"))
             if (!isFree && !isDisposable) add(Pivot("Domain intel $domain", domain))
@@ -90,7 +96,7 @@ object EmailAnalysis {
             detail, if (isDisposable || noMail) Severity.EXPOSED else Severity.INFO, confidence = Confidence.HIGH, tags = flags,
             facts = listOfNotNull(
                 Fact("Local part", base), Fact("Domain", domain), tag?.let { Fact("Sub-address tag", it) }, canonical?.let { Fact("Canonical Gmail address", it) },
-                prov?.let { Fact("Mail provider", it) }, mx?.takeIf { it.isNotEmpty() }?.let { Fact("MX hosts", it.take(4).joinToString("\n")) },
+                prov?.let { Fact("Mail provider", it) }, mx?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }?.let { Fact("MX hosts", it.take(4).joinToString("\n")) },
             ),
             pivots = pivots,
             links = listOf(

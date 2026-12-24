@@ -2,6 +2,7 @@ package vip.ringling.recon.ui.radar
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.background
@@ -26,6 +27,6 @@ fun LoadoutSheet(enabled: Set<ModuleId>, autoPick: Boolean, onToggle: (ModuleId,
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
         dragHandle = { Box(androidx.compose.ui.Modifier.size(width = 36.dp, height = 4.dp).background(sig.ledOff, RoundedCornerShape(2.dp))) },
     ) {
-        LoadoutContent(enabled, autoPick, onToggle, onAuto, onDismiss, Modifier.navigationBarsPadding())
+        LoadoutContent(enabled, autoPick, onToggle, onAuto, onDismiss, Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()).navigationBarsPadding())
     }
 }

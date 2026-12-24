@@ -36,8 +36,8 @@ object EntityGraph {
         val sourcesOf = mutableMapOf<String, LinkedHashSet<String>>(); val hotOf = mutableSetOf<String>()
         findings.filter { it.module != ModuleId.DORKS }.forEach { f ->
             f.pivots.forEach { p ->
-                val key = p.query.trim().lowercase()
-                if (key.isEmpty() || key == target.trim().lowercase() || (seen.size >= MAX_ENTITIES && key !in seen)) return@forEach
+                val key = p.query.trim().removePrefix("@").lowercase()
+                if (key.isEmpty() || key == target.trim().removePrefix("@").lowercase() || (seen.size >= MAX_ENTITIES && key !in seen)) return@forEach
                 if (key !in seen) seen[key] = EntityNode("e:$key", p.label.take(40), EntityNode.Kind.ENTITY, p.query.trim(), parent = "m:${f.module.name}", type = InputDetector.detect(p.query.trim()))
                 moduleOrder += f.module
                 sourcesOf.getOrPut(key) { linkedSetOf() } += Exposure.label(f.module)

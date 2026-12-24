@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.update
 
+import vip.ringling.recon.data.net.textCapped
 import java.io.File
 import java.io.IOException
 import java.security.MessageDigest
@@ -52,7 +53,7 @@ class UpdateRepository @Inject constructor(private val http: Http, private val e
             .apply { if (token != null) header("Authorization", "Bearer $token") }.build()
         val body = http.execute(req) { r ->
             when (r.code) {
-                200 -> r.body.string()
+                200 -> r.textCapped()
                 401 -> throw UpdateException("GitHub rejected the token. Check it in Settings → API keys.")
                 403, 429 -> throw UpdateException("GitHub refused or rate-limited the request (HTTP ${r.code}). Try again later.")
                 404 -> throw UpdateException(
@@ -87,7 +88,7 @@ class UpdateRepository @Inject constructor(private val http: Http, private val e
             .apply { if (token != null) header("Authorization", "Bearer $token") }.build()
         val digest = MessageDigest.getInstance("SHA-256")
         try {
-            http.execute(req) { r ->
+            http.download(req) { r ->
                 if (r.code != 200) throw UpdateException("Download failed (HTTP ${r.code}).")
                 val total = r.body.contentLength().takeIf { it > 0 } ?: info.sizeBytes
                 var done = 0L

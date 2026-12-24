@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,7 +12,8 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vip.ringling.recon.data.HistoryRepository
@@ -56,7 +58,7 @@ class RadarViewModel @Inject constructor(
     val events: SharedFlow<RadarEvent> = _events
 
     init {
-        viewModelScope.launch { snapshots.backfill(history.records.first()) }
+        viewModelScope.launch { snapshots.backfill(history) }
         viewModelScope.launch {
             controller.pendingQuery.collect { q ->
                 if (q != null) { controller.consumePending(); query.value = q; submit() }
@@ -66,12 +68,18 @@ class RadarViewModel @Inject constructor(
 
     private val base = combine(query, controller.enabled, controller.autoPick, controller.session) { q, enabled, auto, session -> Triple(q, enabled to auto, session?.running == true) }
 
-    val state: StateFlow<RadarUiState> = combine(base, snapshots.snapshots) { (q, ea, running), snaps ->
+    // Grouped once per saved scan, not on every keystroke.
+    private val targets = snapshots.snapshots.map { RadarMath.targetsFromSnapshots(it) }.flowOn(Dispatchers.Default)
+
+    val state: StateFlow<RadarUiState> = combine(base, targets) { (q, ea, running), past ->
         val (enabled, auto) = ea
         val detected = InputDetector.detect(q)
         val modules = detected?.let { t -> controller.modulesFor(ScanInput(q, t)).filter { it in enabled } }.orEmpty()
-        RadarUiState(q, detected, modules, enabled, auto, RadarMath.targetsFromSnapshots(snaps), running)
+        RadarUiState(q, detected, modules, enabled, auto, past, running)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), RadarUiState())
+
+    /** How many modules are on, on its own, for the rail outside the radar. */
+    val armed: StateFlow<Int> = state.map { it.armed }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState().armed)
 
     fun onQueryChange(v: String) { query.value = v }
     /** Text another app handed over: shown in the box, searched only when the user presses go. */
