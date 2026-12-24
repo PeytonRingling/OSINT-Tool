@@ -267,6 +267,7 @@ object WatchScheduler {
 object Notifier {
     private const val CHANNEL = "watch"
     private const val CLEANUP = "cleanup"
+    private const val BREACHES = "breaches"
 
     /**
      * How a notification names a target. Notifications can show on the lock screen, so an email keeps only its first two characters and its
@@ -299,6 +300,19 @@ object Notifier {
         val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).setAction(vip.ringling.recon.domain.IncomingText.ACTION_CLEANUP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         nm.notify(0xc1ea, NotificationCompat.Builder(ctx, CLEANUP).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Clean up")
             .setContentText(if (count == 1) "1 deletion request is worth another look" else "$count deletion requests are worth another look")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
+        return true
+    }
+
+    /** Says how many, never which services or accounts. False when notifications aren't allowed. */
+    fun breaches(ctx: Context, count: Int): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(BREACHES, "New breaches", NotificationManager.IMPORTANCE_DEFAULT))
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).setAction(vip.ringling.recon.domain.IncomingText.ACTION_BREACHES), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val text = if (count == 1) "A service where your scans found an account was breached" else "$count services where your scans found an account were breached"
+        nm.notify(0xb4ea, NotificationCompat.Builder(ctx, BREACHES).setSmallIcon(R.mipmap.ic_launcher).setContentTitle(if (count == 1) "New breach" else "New breaches")
+            .setContentText(text).setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
         return true
     }

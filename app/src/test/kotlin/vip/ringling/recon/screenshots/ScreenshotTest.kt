@@ -455,6 +455,15 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, checkup = plan), LogActions(), contentPadding = pad)
     }
 
+    @Test fun log_search() = shot("09d_log_search", tab = Tab.HISTORY) { _, pad ->
+        val hits = vip.ringling.recon.domain.LogSearch.find(planRecords, "password")
+        LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, hits = hits), LogActions(), contentPadding = pad, startQuery = "password")
+    }
+
+    @Test fun breach_feed_search() = shot("14c_breach_feed_search", tab = null) { _, pad ->
+        vip.ringling.recon.ui.breaches.BreachFeedScreen(feedState, {}, {}, {}, {}, contentPadding = pad, startQuery = "adobe")
+    }
+
     @Test fun target_history() = shot("09c_target_history", tab = null) { _, pad ->
         val old = ResultsUiState(findings = hibpSamples)
         fun rec(id: String, days: Long, f: List<vip.ringling.recon.domain.Finding>) = vip.ringling.recon.domain.ScanRecord(id, email, NOW - days * 86_400_000, f)

@@ -45,6 +45,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val opsecKey = booleanPreferencesKey("opsec")
     private val reminders = booleanPreferencesKey("backup_reminders")
     private val cleanupKey = booleanPreferencesKey("cleanup_reminders")
+    private val feedKey = booleanPreferencesKey("feed_alerts")
+    private val feedSeenKey = androidx.datastore.preferences.core.longPreferencesKey("feed_seen")
     private val partialBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_partial_backup")
     private val lastBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_backup")
     private val lockDelay = intPreferencesKey("lock_seconds")
@@ -78,6 +80,8 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             redactReports = p[redact] ?: true,
             backupReminders = p[reminders] ?: false,
             cleanupReminders = p[cleanupKey] ?: false,
+            feedAlerts = p[feedKey] ?: false,
+            feedSeen = p[feedSeenKey] ?: 0L,
             lastBackup = p[lastBackupKey] ?: 0L,
             lastPartialBackup = p[partialBackupKey] ?: 0L,
             loaded = true,
@@ -113,6 +117,9 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setLockSeconds(value: Int) = context.store.edit { it[lockDelay] = value }
     suspend fun setReminders(on: Boolean) = context.store.edit { it[reminders] = on }
     suspend fun setCleanupReminders(on: Boolean) = context.store.edit { it[cleanupKey] = on }
+    /** Only breaches published after it was turned on are news. */
+    suspend fun setFeedAlerts(on: Boolean, now: Long = System.currentTimeMillis()) = context.store.edit { it[feedKey] = on; if (on) it[feedSeenKey] = now }
+    suspend fun setFeedSeen(at: Long) = context.store.edit { it[feedSeenKey] = maxOf(it[feedSeenKey] ?: 0L, at) }
     suspend fun recordBackup(partial: Boolean) = context.store.edit { it[if (partial) partialBackupKey else lastBackupKey] = System.currentTimeMillis() }
     suspend fun setWidget(value: Boolean) = context.store.edit { it[widget] = value }
     suspend fun setRedaction(value: Boolean) = context.store.edit { it[redact] = value }

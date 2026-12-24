@@ -212,6 +212,7 @@ fun ReconApp() {
                                 onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") { launchSingleTop = true } },
                                 onDelete = { vm.deleteTarget(it) }, onClearAll = vm::clearAll, onUndoClear = vm::undoClear,
                                 onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onHistory = { t -> nav.openHistory(vip.ringling.recon.domain.ScanInput(t.value, t.type)) },
+                                onQuery = vm::search, onFinding = { h -> nav.navigate("finding/${android.net.Uri.encode(h.finding.id)}?record=${android.net.Uri.encode(h.recordId)}") { launchSingleTop = true } },
                                 onRescanAll = { rescan(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
                             ),
                             contentPadding = pad,
@@ -390,7 +391,7 @@ fun ReconApp() {
                     }
                     composable("breaches") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
-                        vip.ringling.recon.ui.breaches.BreachFeedRoute(pad, onBack = { nav.back() }, onRescan = ::rescan, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
+                        vip.ringling.recon.ui.breaches.BreachFeedRoute(pad, onBack = { nav.back() }, onRescan = ::rescan, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } }, askNotifications = vip.ringling.recon.ui.cases.rememberNotificationRequest())
                     }
                     composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.back() }) }
                     composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.back() }) }

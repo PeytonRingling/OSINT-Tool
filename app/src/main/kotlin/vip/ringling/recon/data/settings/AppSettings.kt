@@ -33,6 +33,10 @@ data class AppSettings(
     val backupReminders: Boolean = false,
     /** Tell the user when a deletion request or opt-out is worth another look. */
     val cleanupReminders: Boolean = false,
+    /** Tell the user about a new breach at a service where a saved scan found an account. */
+    val feedAlerts: Boolean = false,
+    /** Breaches published up to this time have been dealt with by the feed alert. */
+    val feedSeen: Long = 0L,
     val lastBackup: Long = 0L,
     val lastPartialBackup: Long = 0L,
     val redactReports: Boolean = true,

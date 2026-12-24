@@ -334,6 +334,12 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   the chooser; in OPSEC mode the letter is copied instead). The user picks the law; never guess where they live. "Find where to send it" searches for the company only.
 - `AccountChoice.ASKED` = a request is out: the account waits (`AccountGroup.waiting`) until a scan no longer finds it. Requests are due again after 30 days, removals after 90 (`CleanupView.due`, shown on Home's tile).
   Opt-in daily `CleanupReminderWorker` (no network) mentions each due item once; the notification gives a number, never a company name. Its tap uses `IncomingText.ACTION_CLEANUP` -> `ScanController.openPage`.
-- **Test key** (`data/net/KeyCheck`, System → Sources): only on a tap, only free requests, never a paid lookup. Only HTTP 401/403 means a bad key; everything else is "couldn't be tested". No test for LeakCheck and Veriphone (no free check known).
-  Shapes are from the services' docs; HIBP's 401 without a key was seen live, the rest is unverified.
+- **Test key** (`data/net/KeyCheck`, System → Sources): only on a tap, only free requests, never a paid lookup. Only HTTP 401/403 means a bad key; everything else is "couldn't be tested". No test for LeakCheck (no free check known).
+  What each service answers to a wrong key was verified live (401; FEC 403; Veriphone at `/v3/credits`). GitHub's couldn't be, and success answers are from the docs.
 - Results: the briefing card leaves out the counts and per-module lines the page already shows (`Briefing.modules` is for reports only); its "Start with" row opens the findings it is about.
+
+## Search saved results, breach search, new-breach alert (added 2026-12-24)
+- **Log search** also looks inside the latest saved scan of each target (`LogSearch`, pure; `HitRow`), and says which line matched. It reads History only while something is typed. Links, failures, registry and name records never show.
+- **Breach feed**: search over the whole public list (`BreachFeed.search`), and an opt-in daily alert (`data/watch/FeedAlert.kt`) for a breach published since the last check at a service where a saved scan found an account.
+  It asks HIBP's tiny `/latestbreach` first and downloads the list only when that is newer (`AppSettings.feedSeen`). A failed check, a blocked notification or a session-only database leaves `feedSeen` alone, so nothing is skipped.
+  The notification gives a number, never a service or account name; its tap (`IncomingText.ACTION_BREACHES`) only opens the page. Targets marked "Not mine" don't count, on the page either.

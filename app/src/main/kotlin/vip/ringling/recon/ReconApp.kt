@@ -43,6 +43,9 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
             }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            settingsRepo.settings.filter { it.loaded }.map { it.feedAlerts }.distinctUntilChanged().collect { runCatching { vip.ringling.recon.data.watch.FeedAlertScheduler.sync(this@ReconApp, it) } }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             settingsRepo.settings.filter { it.loaded }.map { it.cleanupReminders }.distinctUntilChanged().collect { runCatching { vip.ringling.recon.data.watch.CleanupReminderScheduler.sync(this@ReconApp, it) } }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {

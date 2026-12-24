@@ -158,6 +158,7 @@ class MainActivity : ComponentActivity() {
             Incoming.ClipboardOnFocus -> scanClipboardOnFocus = true
             Incoming.Watchlist -> vm.requestPage("watch")
             Incoming.Cleanup -> vm.requestPage("cleanup")
+            Incoming.Breaches -> vm.requestPage("breaches")
             null -> return
         }
         setIntent(Intent(this, MainActivity::class.java))

@@ -11,6 +11,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import vip.ringling.recon.data.net.Http
 import vip.ringling.recon.data.net.HttpException
+import vip.ringling.recon.data.watch.FeedAlertLogic
+import vip.ringling.recon.data.watch.FeedCheck
 import vip.ringling.recon.domain.BreachFeedBuilder
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.InputType
@@ -62,6 +64,33 @@ class BreachFeedTest {
         val archive = list.first().copy(name = "InternetArchive", title = "Internet Archive", domain = "archive.org")
         val copy = account("Instagram_archives", "https://archive.org/wayback/available?url=https://instagram.com/ghost/")
         assertTrue(BreachFeedBuilder.build(listOf(archive), listOf(rec("ghost", InputType.USERNAME, 1, copy))).yours.isEmpty())
+    }
+
+    @Test fun theWholeListCanBeSearchedByNameAddressAndData() {
+        val f = BreachFeedBuilder.build(list, emptyList())
+        assertEquals(list.size, f.all.size)
+        assertEquals(listOf("Adobe"), f.search(" adobe.COM ").map { it.breach.name })
+        assertTrue(f.search("adobe password").isNotEmpty() && f.search("no such service").isEmpty() && f.search(" ").isEmpty())
+    }
+
+    private val adobeAt = list.single { it.name == "Adobe" }.addedMillis
+    private val ghost = rec("ghost", InputType.USERNAME, 1, account("Adobe", "https://adobe.com/ghost"))
+
+    @Test fun aNewBreachAlertsOnlyForAServiceWithAnAccount() = runBlocking {
+        val newest = list.maxOf { it.addedMillis }
+        suspend fun check(seen: Long, notMine: Set<ScanInput> = emptySet()) = FeedAlertLogic.check(seen, { newest }, { list }, { listOf(ghost) }, { notMine })
+        assertEquals(FeedCheck(1, newest), check(adobeAt - 1))
+        assertEquals(0, check(adobeAt).fresh)
+        assertEquals(FeedCheck(0, newest), check(adobeAt - 1, setOf(ghost.input)))
+        assertEquals(FeedCheck(0, newest), FeedAlertLogic.check(newest, { newest }, { error("must not download") }, { error("must not read") }, { error("must not read") }))
+    }
+
+    @Test fun aFailedCheckIsNotReadAsNothingNew() = runBlocking<Unit> {
+        assertFailsWith<HttpException> { FeedAlertLogic.check(1, { 2 }, { throw HttpException(503, "down") }, { emptyList() }, { emptySet() }) }
+        val (srv, _) = server("/hibp/latestbreach" to { json("{}") })
+        srv.use { assertFailsWith<HttpException> { BreachFeedRepository(Http(), srv.endpoints()).newestPublished() } }
+        val (ok, _) = server("/hibp/latestbreach" to { json("{\"Name\":\"X\",\"AddedDate\":\"2026-12-24T16:26:38Z\"}") })
+        ok.use { assertEquals(BreachFeedBuilder.parseAdded("2026-12-24T16:26:38Z"), BreachFeedRepository(Http(), ok.endpoints()).newestPublished()) }
     }
 
     @Test fun onlyTheLatestScanCountsAndStaleEmailsAreListed() {
