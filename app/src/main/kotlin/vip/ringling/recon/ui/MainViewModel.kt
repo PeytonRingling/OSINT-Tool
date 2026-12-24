@@ -57,6 +57,9 @@ class MainViewModel @Inject constructor(
     val pendingLink = controller.pendingLink
     fun requestLink(url: String) = controller.requestLink(url)
     fun consumeLink() = controller.consumeLink()
+    val openWatchlist = controller.openWatchlist
+    fun requestWatchlist() = controller.requestWatchlist()
+    fun consumeWatchlist() = controller.consumeWatchlist()
     fun runPaid(f: Finding) = controller.runPaid(f)
     val batch: StateFlow<vip.ringling.recon.data.BatchState> = controller.batch
     fun rescanAll(inputs: List<vip.ringling.recon.domain.ScanInput>) = controller.rescanAll(inputs)

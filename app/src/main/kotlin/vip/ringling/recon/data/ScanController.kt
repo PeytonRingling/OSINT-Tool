@@ -93,6 +93,12 @@ class ScanController @Inject constructor(
     fun requestLink(url: String) { _pendingLink.value = url }
     fun consumeLink() { _pendingLink.value = null }
 
+    private val _openWatchlist = MutableStateFlow(false)
+    /** A watch alert was tapped. Only opens the page: nothing is looked up. */
+    val openWatchlist: StateFlow<Boolean> = _openWatchlist.asStateFlow()
+    fun requestWatchlist() { _openWatchlist.value = true }
+    fun consumeWatchlist() { _openWatchlist.value = false }
+
     private var batchJob: Job? = null
     private val _batch = MutableStateFlow(BatchState())
     /** Progress and per-target diff of a "Re-scan all" run (background; the main scan session is untouched). */

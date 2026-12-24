@@ -163,7 +163,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
 
     @Test fun radar_idle() = shot("01_radar_idle") { expanded, pad ->
-        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan), toCleanUp = 14)
+        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan), toCleanUp = 14, leakedKinds = 9)
     }
 
     @Test fun radar_typing() = shot("02_radar_typing") { expanded, pad ->
@@ -182,6 +182,12 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             vip.ringling.recon.ui.radar.ScanSeveralForm({ _, _ -> }, {}, initial = "test.user@example.com\ntestuser\n(208) 555-0142\nexample.com\n83702")
         }
     }
+
+    private fun form(name: String, body: @Composable () -> Unit) = shot(name, tab = null) { _, pad ->
+        Box(Modifier.fillMaxSize().padding(pad).padding(20.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { androidx.compose.material3.Surface(color = ReconTheme.signal.panel, shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp), content = body) }
+    }
+    @Test fun name_search() = form("02d_name_search") { vip.ringling.recon.ui.radar.PersonSearchForm({}, {}, initial = "Alex Example") }
+    @Test fun address_search() = form("02e_address_search") { vip.ringling.recon.ui.radar.AddressSearchForm({}, {}, initialStreet = "700 W Jefferson St", initialCity = "Boise") }
 
     @Test fun loadout_sheet() = shot("02b_loadout", tab = null) { _, pad ->
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF070A08)).padding(pad)) {
@@ -487,8 +493,58 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
     private val casesState = vip.ringling.recon.ui.cases.CasesUiState(
         listOf(footprint, caseView(2, "example.com", listOf(ScanInput("test.user2@example.com", InputType.EMAIL))), caseView(3, "Jerome area", listOf(zip, ScanInput("83301", InputType.ZIP)))),
-        listOf(vip.ringling.recon.data.watch.WatchItem("test.user@example.com", 7, NOW)),
+        watching = 3, newAlerts = 1,
     )
+
+    private val watchState = vip.ringling.recon.ui.watch.WatchUiState(
+        true,
+        listOf(
+            vip.ringling.recon.data.watch.WatchItem("northwind-labs.io", "14 known subdomains", NOW - 3 * 3_600_000, InputType.DOMAIN),
+            vip.ringling.recon.data.watch.WatchItem("test.user@example.com", "7 known breaches", NOW - 3 * 3_600_000, InputType.EMAIL),
+            vip.ringling.recon.data.watch.WatchItem("testuser", "9 known accounts", NOW - 6L * 86_400_000, InputType.USERNAME),
+        ),
+        listOf(
+            vip.ringling.recon.data.watch.WatchAlert(3, "test.user@example.com", InputType.EMAIL, "1 new breach", listOf("Suno (Have I Been Pwned)"), NOW - 3 * 3_600_000, false),
+            vip.ringling.recon.data.watch.WatchAlert(2, "northwind-labs.io", InputType.DOMAIN, "2 new subdomains (api.northwind-labs.io, dev.northwind-labs.io)", listOf("api.northwind-labs.io", "dev.northwind-labs.io"), NOW - 5L * 86_400_000, true),
+            vip.ringling.recon.data.watch.WatchAlert(1, "testuser", InputType.USERNAME, "New account on Chess.com", listOf("Account on Chess.com"), NOW - 21L * 86_400_000, true),
+        ),
+    )
+
+    @Test fun watchlist() = shot("17_watchlist", tab = null) { _, pad -> vip.ringling.recon.ui.watch.WatchScreen(watchState, vip.ringling.recon.ui.watch.WatchActions(), {}, contentPadding = pad, now = NOW) }
+    @Test fun watch_alerts() = shot("17b_watch_alerts", tab = null) { _, pad -> vip.ringling.recon.ui.watch.WatchScreen(watchState, vip.ringling.recon.ui.watch.WatchActions(), {}, contentPadding = pad, now = NOW, initialTab = 1) }
+
+    private val knownRecords by lazy {
+        fun account(site: String, vararg facts: Pair<String, String>) = Finding("IDENTITY-$site", ModuleId.IDENTITY, site, "Account found", Severity.INFO, url = "https://example.com/$site", facts = facts.map { vip.ringling.recon.domain.Fact(it.first, it.second) })
+        planRecords + ScanRecord("k1", ScanInput("testuser", InputType.USERNAME), NOW + 1, listOf(
+            account("GitHub", "Name" to "Alex Example", "Location" to "Springfield", "Website" to "https://example.com"), account("GitLab", "Name" to "Alex Example"),
+            account("Chess.com", "Name" to "Alex E.", "Location" to "United States"), account("Mastodon", "Bio" to "Tinkers with radios and old maps."),
+        ))
+    }
+    @Test fun whats_out_there() = shot("18_whats_out_there", tab = null) { _, pad ->
+        vip.ringling.recon.ui.known.KnownScreen(vip.ringling.recon.ui.known.KnownUiState(vip.ringling.recon.domain.ExposureProfiles.build(knownRecords)), {}, {}, {}, contentPadding = pad)
+    }
+    @Test fun whats_public() = shot("18b_whats_public", tab = null) { _, pad ->
+        vip.ringling.recon.ui.known.KnownScreen(vip.ringling.recon.ui.known.KnownUiState(vip.ringling.recon.domain.ExposureProfiles.build(knownRecords)), {}, {}, {}, contentPadding = pad, initialTab = 1)
+    }
+
+    @Test fun password_checkup_start() = shot("19_password_checkup", tab = null) { _, pad ->
+        vip.ringling.recon.ui.passwords.PasswordAuditScreen(vip.ringling.recon.ui.passwords.AuditUiState.Start(), {}, {}, {}, {}, {}, contentPadding = pad)
+    }
+    @Test fun password_checkup_report() = shot("19b_password_report", tab = null) { _, pad ->
+        fun l(site: String, hash: String, user: String = "alex@example.com") = vip.ringling.recon.domain.SavedLogin(site, "https://$site", user, hash)
+        val logins = listOf(l("shop.example", "one-shared-example"), l("forum.example", "one-shared-example", "alex_example"), l("mail.example", "one-shared-example"), l("games.example", "example"), l("news.example", "two-shared-example"), l("music.example", "two-shared-example")) +
+            (1..31).map { l("site$it.example", "a long and unique example $it") }
+        val report = vip.ringling.recon.domain.PasswordAudit.report(vip.ringling.recon.domain.PasswordAudit.reduce(logins) { it }, logins.associate { it.password to 0L } + mapOf("one-shared-example" to 1284L, "example" to 93_402L))
+        vip.ringling.recon.ui.passwords.PasswordAuditScreen(vip.ringling.recon.ui.passwords.AuditUiState.Done(report), {}, {}, {}, {}, {}, contentPadding = pad)
+    }
+
+    @Test fun breach_report() = shot("03c_breach_report", tab = null) { _, pad ->
+        val report = vip.ringling.recon.domain.BreachReports.build(hibpSamples, hibpSamples.drop(1), java.time.LocalDate.of(2025, 12, 1))
+        vip.ringling.recon.ui.results.BreachReportScreen(report, email, emptySet(), ResultsActions(), {}, androidx.compose.ui.Modifier.padding(pad))
+    }
+
+    @Test fun startup_stalled() = shot("00b_startup", tab = null) { _, _ -> vip.ringling.recon.ui.StartupScreen(stalled = true) {} }
+    @Test fun welcome() = shot("00_welcome", tab = null) { _, _ -> vip.ringling.recon.ui.settings.WelcomeScreen({}, {}) }
 
     @Test fun cases_list() = shot("11_cases", tab = Tab.CASES) { _, pad -> vip.ringling.recon.ui.cases.CasesScreen(casesState, vip.ringling.recon.ui.cases.CasesActions(), contentPadding = pad) }
 

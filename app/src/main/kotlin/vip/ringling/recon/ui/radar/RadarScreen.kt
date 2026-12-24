@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -34,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -43,6 +43,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -80,6 +84,7 @@ data class RadarActions(
     val onBreaches: () -> Unit = {},
     val onPlan: () -> Unit = {},
     val onCleanup: () -> Unit = {},
+    val onKnown: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
     val onSeveral: () -> Unit = {},
@@ -101,6 +106,7 @@ fun RadarScreen(
     /** Null while the saved scans are still being read. */
     standing: Standing? = null,
     toCleanUp: Int = 0,
+    leakedKinds: Int = 0,
 ) {
     val sig = ReconTheme.signal
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.08f), androidx.compose.ui.graphics.Color.Transparent), radius = 900f))) {
@@ -118,7 +124,7 @@ fun RadarScreen(
                     TargetDock(state, actions)
                     standing?.let { StandingCard(it, actions.onPlan) }
                     ActionButtons(actions)
-                    CleanupRow(toCleanUp, actions.onCleanup)
+                    Tiles(leakedKinds, toCleanUp, actions)
                     SignalLabel("Recent targets", Modifier.padding(top = 6.dp, start = 2.dp))
                     state.targets.take(8).forEach { RecentRow(it, actions.onTarget) }
                 }
@@ -128,14 +134,21 @@ fun RadarScreen(
             val imeOpen = androidx.compose.foundation.layout.WindowInsets.ime.getBottom(androidx.compose.ui.platform.LocalDensity.current) > 0
             Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding(), bottom = if (imeOpen) 8.dp else contentPadding.calculateBottomPadding() + 16.dp)) {
                 storage?.let { StorageBanner(it, actions.onStorageDetails, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
+                // The radar gives up some height so the cards under it fit; on a short screen the page scrolls. The keyboard doesn't resize it.
+                val full = maxWidth * (412f / 390f)
+                val fitting = (maxHeight - if (standing == null) 200.dp else 300.dp).coerceIn(minOf(300.dp, full), full)
+                var radarHeight by remember { mutableStateOf(fitting) }
+                if (!imeOpen) radarHeight = fitting
+                Column(Modifier.verticalScroll(rememberScrollState())) {
                     RadarHeader(state, actions, Modifier.padding(horizontal = 20.dp))
-                    RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().aspectRatio(390f / 412f))
+                    RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().height(radarHeight))
                     Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         standing?.let { StandingCard(it, actions.onPlan) }
                         ActionButtons(actions)
-                        CleanupRow(toCleanUp, actions.onCleanup)
+                        Tiles(leakedKinds, toCleanUp, actions)
                     }
+                }
                 }
                 Column(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp)) { TargetDock(state, actions) }
             }
@@ -178,7 +191,7 @@ fun TargetDock(state: RadarUiState, actions: RadarActions, modifier: Modifier = 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.weight(1f)) {
-                    if (state.query.isEmpty()) Text("email · phone · @user · domain · zip", color = sig.muted, style = ReconType.value.copy(fontSize = 14.sp), maxLines = 1)
+                    if (state.query.isEmpty()) Text("Email, @user, phone…", color = sig.muted, style = ReconType.value.copy(fontSize = 14.sp), maxLines = 1)
                     BasicTextField(
                         value = state.query, onValueChange = actions.onQuery, singleLine = true,
                         textStyle = ReconType.value.copy(fontSize = 15.sp, color = sig.text), cursorBrush = SolidColor(sig.signal),
@@ -256,15 +269,26 @@ private fun StandingCard(standing: Standing, onPlan: () -> Unit) {
     }
 }
 
+/** The two pages built from every saved scan. */
 @Composable
-private fun CleanupRow(count: Int, onClick: () -> Unit) {
+private fun Tiles(leaked: Int, toCleanUp: Int, actions: RadarActions) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Tile(Icons.Outlined.Visibility, "What\u2019s out there", when (leaked) { 0 -> "Leaked details"; 1 -> "1 kind leaked"; else -> "$leaked kinds leaked" }, actions.onKnown, Modifier.weight(1f))
+        Tile(Icons.Outlined.CleaningServices, "Clean up", when (toCleanUp) { 0 -> "Old accounts"; 1 -> "1 to review"; else -> "$toCleanUp to review" }, actions.onCleanup, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Tile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
-    HairPanel(Modifier.fillMaxWidth()) {
-        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open clean up", onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Icon(Icons.Outlined.CleaningServices, null, tint = sig.signal, modifier = Modifier.size(20.dp))
-            Text("Clean up", color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
-            Text(when (count) { 0 -> "Old accounts and data brokers"; 1 -> "1 account to review"; else -> "$count accounts to review" }, Modifier.weight(1f), color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+    val type = androidx.compose.material3.MaterialTheme.typography
+    HairPanel(modifier) {
+        Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+            Column {
+                Text(title, color = sig.text, style = type.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(detail, color = sig.muted, style = type.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
         }
     }
 }

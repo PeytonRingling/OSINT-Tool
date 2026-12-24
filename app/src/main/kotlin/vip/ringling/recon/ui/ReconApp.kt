@@ -123,6 +123,9 @@ fun ReconApp() {
     // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
+    // A tapped watch alert.
+    val openWatchlist by main.openWatchlist.collectAsStateWithLifecycle()
+    LaunchedEffect(openWatchlist) { if (openWatchlist) { main.consumeWatchlist(); nav.openWatchlist() } }
     val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onBackupSaved = main::backupSaved, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
@@ -216,7 +219,7 @@ fun ReconApp() {
                     }
                     composable(Tab.LAB.route) {
                         val incoming by main.pendingLink.collectAsStateWithLifecycle()
-                        vip.ringling.recon.ui.lab.LabScreen(hiltViewModel(), onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, incomingLink = incoming, onIncomingUsed = main::consumeLink, contentPadding = pad)
+                        vip.ringling.recon.ui.lab.LabScreen(hiltViewModel(), onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, incomingLink = incoming, onIncomingUsed = main::consumeLink, contentPadding = pad, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } })
                     }
                     composable(Tab.SETTINGS.route) {
                         val vm: SettingsViewModel = hiltViewModel()
@@ -270,7 +273,7 @@ fun ReconApp() {
                                 inspect(text, null)
                             }
                         }
-                        if (progress.isNotEmpty()) androidx.compose.material3.AlertDialog(
+                        if (progress.isNotEmpty()) vip.ringling.recon.ui.signal.SignalAlert(
                             onDismissRequest = { task?.cancel() }, title = { Text(progress) },
                             text = { androidx.compose.material3.LinearProgressIndicator() },
                             confirmButton = { androidx.compose.material3.TextButton(onClick = { task?.cancel() }) { Text("Cancel") } },
@@ -284,7 +287,7 @@ fun ReconApp() {
                                         if (summary.schedulingFailed) " Watch scheduling failed. Retry the import." else "") }
                                 }
                             }
-                            androidx.compose.material3.AlertDialog(
+                            vip.ringling.recon.ui.signal.SignalAlert(
                                 onDismissRequest = { plan = null },
                                 title = { Text(if (preview.refreshed) "Local records changed. Review again" else "Review backup") },
                                 text = { Text(preview.description) },
@@ -316,7 +319,7 @@ fun ReconApp() {
                             }
                         }
                         partial?.let { file ->
-                            androidx.compose.material3.AlertDialog(
+                            vip.ringling.recon.ui.signal.SignalAlert(
                                 onDismissRequest = { partial = null },
                                 title = { Text("Incomplete backup") },
                                 text = { Text("Skipped ${file.skipped} invalid records. They remain on this device. Save the remaining data?") },
@@ -343,8 +346,8 @@ fun ReconApp() {
                         )
                     }
                     composable(Tab.CASES.route) {
-                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, null, { id -> nav.navigate("cases/$id") }) {}
-                        else vip.ringling.recon.ui.cases.CasesRoute(pad) { id -> nav.navigate("cases/$id") { launchSingleTop = true } }
+                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, null, { id -> nav.navigate("cases/$id") }, nav::openWatchlist) {}
+                        else vip.ringling.recon.ui.cases.CasesRoute(pad, nav::openWatchlist) { id -> nav.navigate("cases/$id") { launchSingleTop = true } }
                     }
                     composable("cases/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
@@ -357,7 +360,7 @@ fun ReconApp() {
                             )
                         }
                         if (expanded) {
-                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
+                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, nav::openWatchlist, detail)
                         } else detail()
                     }
                     composable(vip.ringling.recon.ui.log.HistoryRoute.PATTERN, arguments = vip.ringling.recon.ui.log.HistoryRoute.arguments) {
@@ -365,6 +368,16 @@ fun ReconApp() {
                     }
                     composable("plan") {
                         vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } })
+                    }
+                    composable("known") {
+                        vip.ringling.recon.ui.known.KnownRoute(pad, onBack = { nav.back() }, onOpen = { s -> nav.navigate("finding/${android.net.Uri.encode(s.finding.id)}?record=${android.net.Uri.encode(s.recordId)}") { launchSingleTop = true } })
+                    }
+                    composable("watch") {
+                        vip.ringling.recon.ui.watch.WatchRoute(pad, onBack = { nav.back() }, onOpen = nav::openHistory, askNotifications = vip.ringling.recon.ui.cases.rememberNotificationRequest())
+                    }
+                    composable("passwords") {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        vip.ringling.recon.ui.passwords.PasswordAuditRoute(pad, onBack = { nav.back() }, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
                     }
                     composable("cleanup") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -437,6 +450,8 @@ private fun NavHostController.goTab(tab: Tab) = navigate(tab.route) {
     restoreState = tab != Tab.HOME
 }
 
+private fun NavHostController.openWatchlist() = navigate("watch") { launchSingleTop = true }
+
 private fun NavHostController.openHistory(input: vip.ringling.recon.domain.ScanInput) = navigate(vip.ringling.recon.ui.log.HistoryRoute.of(input)) { launchSingleTop = true }
 
 /** Back, once: a second tap while the screen is still sliding away must not close the one below it too (or leave an empty app). */
@@ -464,6 +479,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     val st by vm.state.collectAsStateWithLifecycle()
     val standing by vm.standing.collectAsStateWithLifecycle()
     val toCleanUp by vm.toCleanUp.collectAsStateWithLifecycle()
+    val leakedKinds by vm.leakedKinds.collectAsStateWithLifecycle()
     val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
@@ -477,11 +493,11 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         st,
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
-            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true }, onSeveral = { showSeveral = true },
+            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onKnown = { nav.navigate("known") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true }, onSeveral = { showSeveral = true },
             onStorageDetails = onStorage,
         ),
         contentPadding = pad, wide = expanded,
-        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp,
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp, leakedKinds = leakedKinds,
     )
 }
 

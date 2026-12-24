@@ -12,6 +12,7 @@ import androidx.compose.ui.window.SecureFlagPolicy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.data.EvidenceReview
 import vip.ringling.recon.data.PdfWriter
 import vip.ringling.recon.data.db.NotebookEntry
@@ -118,7 +119,7 @@ internal fun ReviewTools(cards: List<IndexCard>, selected: List<NotebookEntry>, 
         }
     }
     preview?.let { report ->
-        AlertDialog(onDismissRequest = { if (!working) preview = null },
+        SignalAlert(onDismissRequest = { if (!working) preview = null },
             properties = DialogProperties(securePolicy = SecureFlagPolicy.SecureOn),
             title = { Text("Export private text?") },
             text = {

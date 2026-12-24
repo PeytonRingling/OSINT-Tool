@@ -2,6 +2,7 @@ package vip.ringling.recon.ui.log
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.ui.signal.SignalIconButton
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.Icons
@@ -25,7 +26,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -92,14 +92,14 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
     val targets = if (q.isEmpty()) state.targets else state.targets.filter { q in it.value.lowercase() }
     val scans = if (q.isEmpty()) state.scans else state.scans.filter { q in it.value.lowercase() }
     var pendingDelete by remember { mutableStateOf<LogTarget?>(null) }
-    if (confirmClear) AlertDialog(
+    if (confirmClear) SignalAlert(
         onDismissRequest = { confirmClear = false }, title = { Text("Clear all scans?") },
         text = { Text("This deletes ${state.scanCount} saved scans from this device. It can't be undone.") },
         confirmButton = { TextButton(onClick = { confirmClear = false; actions.onClearAll() }) { Text("Clear all scans") } },
         dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
     )
     pendingDelete?.let { t ->
-        AlertDialog(
+        SignalAlert(
             onDismissRequest = { pendingDelete = null }, title = { Text("Forget ${t.value}?") },
             text = { Text("Deletes its ${t.scans.size} saved scan${if (t.scans.size == 1) "" else "s"} from this device.") },
             confirmButton = { TextButton(onClick = { pendingDelete = null; actions.onDelete(t) }) { Text("Delete") } },

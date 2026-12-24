@@ -313,10 +313,10 @@ class CaseTest {
         raw.execSQL("INSERT INTO scans VALUES('s1','jane','USERNAME',5,'[]')")
         raw.version = 1
         raw.close()
-        val db = Room.databaseBuilder(ctx, HistoryDb::class.java, name).addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5, HistoryDb.MIGRATION_5_6).allowMainThreadQueries().build()
+        val db = Room.databaseBuilder(ctx, HistoryDb::class.java, name).addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5, HistoryDb.MIGRATION_5_6, HistoryDb.MIGRATION_6_7).allowMainThreadQueries().build()
         assertEquals("jane", db.scans().find("s1")!!.query)
         assertEquals(0, db.scans().find("s1")!!.scoreVersion, "rows from before versioning are legacy (0)")
-        assertEquals(0, db.cases().all().first().size); assertEquals(0, db.watches().all().first().size)
+        assertEquals(0, db.cases().all().first().size); assertEquals(0, db.watches().all().first().size); assertEquals(0, db.watches().events().first().size)
         assertEquals(0, db.snapshots().all().first().size); assertEquals(0, db.caseFiles().cases().first().size)
         db.caseFiles().upsertCase(vip.ringling.recon.data.db.CaseFileEntity("c", "n", 1)); assertEquals("", db.caseFiles().cases().first().single().tags, "new tags column defaults to empty")
         db.close()
@@ -357,6 +357,32 @@ class WatchTest {
         current = listOf(hibp("Adobe"), hibp("Dropbox"))
         assertEquals(mapOf("jane@x.com" to setOf("hibp-Dropbox")), checker.run(30))
         assertEquals(emptyMap(), checker.run(40), "already reported")
+        val alert = repo.alerts.first().single()
+        assertEquals(listOf("jane@x.com", "1 new breach", listOf("Dropbox (Have I Been Pwned)"), 30L, false), listOf(alert.raw, alert.what, alert.items, alert.ts, alert.seen), "the alert outlives its notification")
+        assertEquals("2 known breaches", repo.item(repo.all().single()).known)
+        repo.markSeen(); assertTrue(repo.alerts.first().single().seen)
+        repo.remove("jane@x.com"); assertEquals(emptyList(), repo.alerts.first(), "a removed watch takes its alerts along")
         db.close()
+    }
+
+    @Test fun oldAlertsAreTrimmedAndFollowTheRetentionSetting() = runTest {
+        val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
+        val repo = vip.ringling.recon.data.watch.WatchRepository(db.watches())
+        val w = vip.ringling.recon.data.db.WatchEntity("x.example", "x.example", "DOMAIN", "null", 0, 0); val day = 86_400_000L
+        val max = vip.ringling.recon.data.db.WatchDao.MAX_EVENTS
+        for (i in 1..max + 5) repo.log(w, vip.ringling.recon.domain.InputType.DOMAIN, setOf("sub:s$i.x.example"), i * day)
+        val kept = repo.alerts.first()
+        assertEquals(max, kept.size); assertEquals(listOf("s${max + 5}.x.example"), kept.first().items); assertEquals(6 * day, kept.last().ts)
+        vip.ringling.recon.data.DataGuard(ctx, db).purgeOlderThan(30, now = (max + 5) * day)
+        assertEquals(31, repo.alerts.first().size)
+        db.close()
+    }
+
+    @Test fun alertDetailsNameEachChange() {
+        val l = vip.ringling.recon.data.watch.WatchLogic; val domain = vip.ringling.recon.domain.InputType.DOMAIN
+        assertEquals(listOf("api.x.io", "Captured 2026-10-01", "Registrar: Gandi\nExpires: 2027-01-01"), l.details(domain, setOf("wayback:2026-10-01", "whois:Registrar=Gandi|Expires=2027-01-01|Status=", "sub:api.x.io")))
+        assertEquals(listOf("Account on GitHub"), l.details(vip.ringling.recon.domain.InputType.USERNAME, setOf("account:GitHub")))
+        assertEquals("1 known subdomain", l.knownLabel(domain, setOf(l.TYPED, "sub:a.x.io", "whois:r", "wayback:d")))
+        assertEquals("0 known accounts", l.knownLabel(vip.ringling.recon.domain.InputType.USERNAME, setOf(l.TYPED)))
     }
 }

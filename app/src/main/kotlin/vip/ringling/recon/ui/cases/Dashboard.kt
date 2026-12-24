@@ -9,7 +9,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.edit
 import vip.ringling.recon.domain.CaseSearch
+import vip.ringling.recon.ui.signal.LedSwitch
 import vip.ringling.recon.ui.signal.SegmentedControl
+import vip.ringling.recon.ui.signal.SignalAlert
+import vip.ringling.recon.ui.signal.SignalLabel
 import vip.ringling.recon.ui.theme.ReconTheme
 
 internal enum class CaseOrder(val label: String) { RECENT("Recent"), NAME("Name"), REVIEW("Review") }
@@ -33,7 +36,7 @@ internal fun List<CaseView>.dashboard(query: String, focus: CaseFocus, order: Ca
     }
 }
 
-internal data class DashboardOptions(val order: CaseOrder, val watches: Boolean, val totals: Boolean, val compact: Boolean = false, val shortcuts: Boolean = false)
+internal data class DashboardOptions(val order: CaseOrder, val watches: Boolean = true, val compact: Boolean = false)
 
 @Composable
 internal fun rememberDashboard(): MutableState<DashboardOptions> {
@@ -41,54 +44,45 @@ internal fun rememberDashboard(): MutableState<DashboardOptions> {
     val prefs = remember(context) { context.getSharedPreferences("case_dashboard", 0) }
     val options = remember(prefs) {
         val order = CaseOrder.entries.find { it.name == prefs.getString("order", null) } ?: CaseOrder.RECENT
-        mutableStateOf(DashboardOptions(order, prefs.getBoolean("watches", true), prefs.getBoolean("totals", true), prefs.getBoolean("compact", false), prefs.getBoolean("shortcuts", false)))
+        mutableStateOf(DashboardOptions(order, prefs.getBoolean("watches", true), prefs.getBoolean("compact", false)))
     }
     val current = options.value
     LaunchedEffect(current) {
         prefs.edit {
             putString("order", current.order.name)
             putBoolean("watches", current.watches)
-            putBoolean("totals", current.totals)
             putBoolean("compact", current.compact)
-            putBoolean("shortcuts", current.shortcuts)
         }
     }
     return options
 }
 
+/** How the case list is arranged. */
 @Composable
-internal fun DashboardPanel(cases: List<CaseView>, options: DashboardOptions, update: (DashboardOptions) -> Unit) {
-    var open by remember { mutableStateOf(false) }
+internal fun DashboardDialog(options: DashboardOptions, update: (DashboardOptions) -> Unit, onDismiss: () -> Unit) {
     val sig = ReconTheme.signal
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val review = cases.sumOf { it.reviewCount }; val unscanned = cases.sumOf { c -> c.states.count { it.latest == null } }
-            val totals = listOfNotNull("$review to review".takeIf { review > 0 }, "$unscanned not scanned yet".takeIf { unscanned > 0 }).joinToString(" · ").ifEmpty { "Everything reviewed" }
-            Text(if (options.totals && cases.isNotEmpty()) totals else "", Modifier.weight(1f), color = sig.muted, style = MaterialTheme.typography.bodyMedium)
-            TextButton({ open = !open }, Modifier.heightIn(min = 48.dp)) { Text(if (open) "Done" else "Customize", color = sig.signal) }
+    SignalAlert(
+        onDismissRequest = onDismiss, title = { Text("Arrange cases") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SignalLabel("Sort by")
+                SegmentedControl(CaseOrder.entries.map { it.label }, options.order.ordinal, { update(options.copy(order = CaseOrder.entries[it])) })
+                Toggle("Compact cards", null, options.compact) { update(options.copy(compact = it)) }
+                Toggle("Show the watchlist", if (options.watches) null else "Hidden watches still run.", options.watches) { update(options.copy(watches = it)) }
+            }
+        },
+        confirmButton = { TextButton(onDismiss) { Text("Done", color = sig.signal) } },
+    )
+}
+
+@Composable
+private fun Toggle(label: String, note: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    val sig = ReconTheme.signal
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, color = sig.text, style = MaterialTheme.typography.titleSmall)
+            note?.let { Text(it, color = sig.muted, style = MaterialTheme.typography.bodySmall) }
         }
-        androidx.compose.animation.AnimatedVisibility(open) {
-          Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Compact case cards", Modifier.weight(1f), color = sig.text)
-                Switch(options.compact, { update(options.copy(compact = it)) })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Quick actions", Modifier.weight(1f), color = sig.text)
-                Switch(options.shortcuts, { update(options.copy(shortcuts = it)) })
-            }
-            Text("Sort cases by", color = sig.muted)
-            SegmentedControl(CaseOrder.entries.map { it.label }, options.order.ordinal, { update(options.copy(order = CaseOrder.entries[it])) })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Target totals", Modifier.weight(1f), color = sig.text)
-                Switch(options.totals, { update(options.copy(totals = it)) })
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Show watchlist", Modifier.weight(1f), color = sig.text)
-                Switch(options.watches, { update(options.copy(watches = it)) })
-            }
-            if (!options.watches) Text("Hidden watches still run.", color = sig.muted)
-          }
-        }
+        LedSwitch(on, onChange, label)
     }
 }

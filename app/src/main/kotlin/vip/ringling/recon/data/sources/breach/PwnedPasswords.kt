@@ -15,8 +15,10 @@ class PwnedPasswords(private val http: Http, private val base: String) {
     @Inject constructor(http: Http) : this(http, "https://api.pwnedpasswords.com")
 
     /** Number of times the password appears in known breaches (0 = not found). */
-    suspend fun count(password: String): Long {
-        val hash = sha1(password)
+    suspend fun count(password: String): Long = countHash(sha1(password))
+
+    /** The same for a password already hashed with [sha1]. */
+    suspend fun countHash(hash: String): Long {
         val prefix = hash.take(5); val suffix = hash.drop(5)
         val body = http.execute(Request.Builder().url("$base/range/$prefix").header("Add-Padding", "true").build()) { r ->
             if (!r.isSuccessful) throw HttpException(r.code, "Pwned Passwords answered ${r.code}")

@@ -313,3 +313,16 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - **Cases**: on a phone the link graph shows on the Targets tab only. The notebook and Evidence Studio have a normal back header.
 - `RiskTag` / `RecordsTag` (`ui/log/LogScreen.kt`) are the only tags for a scan's score or an area's count. `SignalTextArea` is the shared multi-line paste box.
 - **Password maker** (`PasswordMaker`, Lab → Password): `SecureRandom`, no look-alike characters, held in memory only, copied with `sensitiveClip`.
+
+## Watchlist page, What's out there, password check-up (added 2026-12-24)
+- **Watchlist** (`ui/watch`, route `watch`, opened from the row on Cases and from a watch notification): watched targets + a log of alerts. Room v7 table `watch_event` (`MIGRATION_6_7`, newest 200 kept, follows the
+  retention setting, deleted with its watch, not in backups). `WatchChecker` writes an alert only when it also moves the baseline. Alerts that were new stay marked while the page is open.
+  The notification uses `IncomingText.ACTION_WATCHLIST`, which only opens the page. Adding and removing watches lives here, not on Cases.
+- **What's out there** (`ui/known`, route `known`, tile on Home): `ExposureProfiles` (pure) turns the latest scan of each target around: which kinds of detail leaked and where, and what public profiles show. `KnownData` leaves
+  out targets marked "Not mine" and closed accounts in Clean up. It contacts nobody and shows kinds of leaked data, never leaked values. Areas and names never count.
+- **Password check-up** (`ui/passwords`, route `passwords`, from Lab → Password): reads a password manager's CSV export (`PasswordExport`, header names decide; anything without a password column is refused).
+  `PasswordAudit.reduce` turns passwords into hashes right after reading; only 5-character prefixes are sent (`PwnedPasswords.countHash`); nothing is saved, logged or shown. A failed lookup is "couldn't be checked", never fine.
+  Two addresses of one registrable domain sharing a password is not reuse. The export file is only deleted after the user confirms. `SavedLogin`/`AuditLogin` are not data classes on purpose.
+- **Dialogs** (`ui/signal/Dialogs.kt`): use `SignalAlert` for confirmations and `FormDialog` + `FormBody` for anything with fields (scrolls, stays above the keyboard). Don't use Material's `AlertDialog` directly.
+- **Breach report** = `BreachReportScreen` (All / New / To secure). **Welcome** and the launch gate (`StartupScreen`) are full-screen; nothing else may show before the privacy settings load.
+- Cases top: arrange (sort, compact, watchlist row) is a dialog; search shows from four cases on. Home's radar shrinks (never below 300dp) so the cards under it fit.

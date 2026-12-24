@@ -16,7 +16,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AddCircleOutline
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -30,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.ui.signal.SignalLabel
@@ -39,7 +39,7 @@ import vip.ringling.recon.ui.theme.ReconTheme
 @Composable
 fun NewCaseDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit, initial: String = "") {
     var name by remember { mutableStateOf(initial) }
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text("New case") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Name the dossier. Add targets afterwards, or pin a scan to it."); SignalTextField(name, { name = it }, "e.g. My footprint", description = "Case name", onGo = { if (name.isNotBlank()) onCreate(name) }) } },
         confirmButton = { TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) { Text("Create") } },
@@ -51,7 +51,7 @@ fun NewCaseDialog(onDismiss: () -> Unit, onCreate: (String) -> Unit, initial: St
 fun AddTargetDialog(onDismiss: () -> Unit, onAdd: (String) -> Boolean) {
     var text by remember { mutableStateOf("") }
     val type = InputDetector.detect(text)
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text("Add target") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -67,7 +67,7 @@ fun AddTargetDialog(onDismiss: () -> Unit, onAdd: (String) -> Boolean) {
 @Composable
 fun RenameCaseDialog(current: String, onDismiss: () -> Unit, onRename: (String) -> Unit) {
     var name by remember { mutableStateOf(current) }
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text("Rename case") }, text = { SignalTextField(name, { name = it }, "Case name", onGo = { onRename(name) }) },
         confirmButton = { TextButton(onClick = { onRename(name) }, enabled = name.isNotBlank()) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -76,7 +76,7 @@ fun RenameCaseDialog(current: String, onDismiss: () -> Unit, onRename: (String) 
 @Composable
 fun EditTagsDialog(current: List<String>, onDismiss: () -> Unit, onSave: (List<String>) -> Unit) {
     var text by remember { mutableStateOf(current.joinToString(", ")) }
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text("Case tags") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Comma-separated, up to 8 (for example: client, urgent, 2026)."); SignalTextField(text, { text = it }, "tag, tag", description = "Case tags", onGo = { onSave(text.split(',')) }) } },
         confirmButton = { TextButton(onClick = { onSave(text.split(',')) }) { Text("Save") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -87,7 +87,7 @@ fun EditTagsDialog(current: List<String>, onDismiss: () -> Unit, onSave: (List<S
 fun AddWatchDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
     var email by remember { mutableStateOf("") }
     val valid = vip.ringling.recon.domain.InputDetector.detect(email).let { it == InputType.EMAIL || it == InputType.USERNAME || it == InputType.DOMAIN }
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text("Watch a target") },
         text = { Column(verticalArrangement = Arrangement.spacedBy(10.dp)) { Text("Checked once a day. An email alerts on NEW breaches (needs a HIBP or LeakCheck key); a username alerts on a new account; a domain on new subdomains (crt.sh), WHOIS changes or a new Wayback capture."); SignalTextField(email, { email = it }, "email, @username or domain", description = "Target to watch", keyboard = androidx.compose.ui.text.input.KeyboardType.Email, onGo = { if (valid) onAdd(email) }) } },
         confirmButton = { TextButton(onClick = { onAdd(email) }, enabled = valid) { Text("Watch") } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
@@ -96,7 +96,7 @@ fun AddWatchDialog(onDismiss: () -> Unit, onAdd: (String) -> Unit) {
 
 @Composable
 fun ConfirmDialog(title: String, text: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss, title = { Text(title) }, text = { Text(text) },
         confirmButton = { TextButton(onClick = onConfirm) { Text(confirm) } }, dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )

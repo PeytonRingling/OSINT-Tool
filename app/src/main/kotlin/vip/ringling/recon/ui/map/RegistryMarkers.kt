@@ -7,6 +7,7 @@ import androidx.compose.ui.draw.alpha
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.data.settings.PinMode
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -132,7 +133,7 @@ internal fun RegistryMarkers(
     }
     if (chooser.isNotEmpty()) {
         val options = pins.filter { it.id in chooser }.sortedBy { it.label }
-        AlertDialog(onDismissRequest = { chooser = emptySet() },
+        SignalAlert(onDismissRequest = { chooser = emptySet() },
             title = { Text("Overlapping pins") },
             text = {
                 LazyColumn {
@@ -182,7 +183,7 @@ private fun PinDot(point: Offset, pin: MapPin, count: Int, selected: Boolean, di
 @Composable
 internal fun RegistryLegend(onClose: () -> Unit) {
     val (mode, change) = LocalPinMode.current
-    AlertDialog(onDismissRequest = onClose, title = { Text("Map legend") },
+    SignalAlert(onDismissRequest = onClose, title = { Text("Map legend") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val light = LocalLight.current

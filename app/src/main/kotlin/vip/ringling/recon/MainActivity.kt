@@ -156,6 +156,7 @@ class MainActivity : ComponentActivity() {
             is Incoming.Prefill -> vm.requestPrefill(r.text)
             is Incoming.Link -> vm.requestLink(r.url)
             Incoming.ClipboardOnFocus -> scanClipboardOnFocus = true
+            Incoming.Watchlist -> vm.requestWatchlist()
             null -> return
         }
         setIntent(Intent(this, MainActivity::class.java))
@@ -173,16 +174,7 @@ internal fun StartupGate(retry: () -> Unit) {
         kotlinx.coroutines.delay(6_000)
         stalled = true
     }
-    androidx.compose.material3.Surface {
-        androidx.compose.foundation.layout.Column {
-            androidx.compose.material3.Text(if (stalled) "Settings unavailable. Recon stays locked until your privacy settings load." else "Loading Recon…")
-            if (stalled) androidx.compose.material3.Button(onClick = {
-                stalled = false
-                attempt++
-                retry()
-            }) { androidx.compose.material3.Text("Retry") }
-        }
-    }
+    vip.ringling.recon.ui.StartupScreen(stalled) { stalled = false; attempt++; retry() }
 }
 
 internal fun withinGrace(until: Long, now: Long) = until > 0 && now < until

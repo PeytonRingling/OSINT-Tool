@@ -2,15 +2,7 @@ package vip.ringling.recon.ui.radar
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -20,10 +12,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.TargetList
-import vip.ringling.recon.ui.signal.SignalButton
+import vip.ringling.recon.ui.signal.FormBody
+import vip.ringling.recon.ui.signal.FormDialog
 import vip.ringling.recon.ui.signal.SignalTextArea
 import vip.ringling.recon.ui.signal.SignalTextField
 import vip.ringling.recon.ui.theme.ReconTheme
@@ -34,26 +26,15 @@ internal fun countByType(inputs: List<ScanInput>): String =
 
 /** Paste a list, see what was recognized, then scan it all in one go. [busy] = another run is still going. */
 @Composable
-fun ScanSeveralDialog(onScan: (List<ScanInput>, caseName: String) -> Unit, onDismiss: () -> Unit, busy: Boolean = false) {
-    val sig = ReconTheme.signal
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(Modifier.fillMaxWidth().imePadding(), shape = RoundedCornerShape(16.dp), color = sig.panel, contentColor = sig.text) { ScanSeveralForm(onScan, onDismiss, busy) }
-    }
-}
+fun ScanSeveralDialog(onScan: (List<ScanInput>, caseName: String) -> Unit, onDismiss: () -> Unit, busy: Boolean = false) = FormDialog(onDismiss) { ScanSeveralForm(onScan, onDismiss, busy) }
 
-/** The dialog's body. Separate because a text field inside a dialog window never goes idle under Robolectric. */
 @Composable
 fun ScanSeveralForm(onScan: (List<ScanInput>, caseName: String) -> Unit, onDismiss: () -> Unit, busy: Boolean = false, initial: String = "") {
     var text by rememberSaveable { mutableStateOf(initial) }
     var case by rememberSaveable { mutableStateOf("") }
     val inputs = remember(text) { TargetList.parse(text).inputs }
-    Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Scan several targets", color = ReconTheme.signal.text, style = MaterialTheme.typography.titleLarge)
-        ScanSeveralContent(text, { text = it }, case, { case = it }, busy, Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SignalButton("Cancel", onDismiss, Modifier.weight(1f))
-            SignalButton(if (inputs.size < 2) "Scan" else "Scan all ${inputs.size}", { onScan(inputs, case.trim()) }, Modifier.weight(1f), filled = true, enabled = inputs.isNotEmpty() && !busy)
-        }
+    FormBody("Scan several targets", if (inputs.size < 2) "Scan" else "Scan all ${inputs.size}", inputs.isNotEmpty() && !busy, { onScan(inputs, case.trim()) }, onDismiss) {
+        ScanSeveralContent(text, { text = it }, case, { case = it }, busy)
     }
 }
 
