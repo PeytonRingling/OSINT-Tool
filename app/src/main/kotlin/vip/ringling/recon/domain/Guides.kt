@@ -71,6 +71,14 @@ object Guides {
             GuideStep("Remove the phone from your accounts", "Sign it out in each account's list of devices, and take cards out of its wallet."),
             GuideStep("Report a theft to the police", "Your insurer and carrier may ask for the report."),
         )),
+        Guide("spied", "Someone may be spying on my phone", "A partner, relative or anyone who has held it.", listOf(
+            GuideStep("Talk to someone who knows this first", "If it could be someone close to you, removing an app can tip them off and make things worse. Use a phone they have never held. In the US the hotline is 1-800-799-7233, or text START to 88788.", Link("National Domestic Violence Hotline", "https://www.thehotline.org/")),
+            GuideStep("Run the phone check-up", "It's on Recon's home screen. Look for apps you don't know that read the screen, hide their icon or didn't come from a store."),
+            GuideStep("Keep a record before you change anything", "Write down what you noticed and when, and photograph the screens with another device. Removing an app can erase the proof."),
+            GuideStep("Decide how to get rid of it", "A new phone with a new account is the safest. A factory reset usually works too. Don't restore an old backup: it can bring the app back.", Link("FTC: what to know about stalkerware", "https://consumer.ftc.gov/articles/stalkerware-what-know")),
+            GuideStep("Lock the phone", "Set a new screen lock nobody can guess, and remove fingerprints and faces that aren't yours."),
+            GuideStep("Change your passwords from another device", "Your Google or Apple account first. Sign out devices you don't know, and check who can see your location."),
+        )),
     )
 
     fun find(id: String?): Guide? = all.firstOrNull { it.id == id }

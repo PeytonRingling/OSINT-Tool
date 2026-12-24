@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vip.ringling.recon.data.HistoryRepository
@@ -44,6 +45,9 @@ data class RadarUiState(
 /** [checkup] is null when nothing has been scanned yet. */
 data class Standing(val checkup: vip.ringling.recon.domain.Checkup?)
 
+/** What Home's tiles say. [phoneOpen] is null until the first phone check-up. */
+data class HomeStatus(val leakedKinds: Int = 0, val toCleanUp: Int = 0, val cleanupDue: Int = 0, val watching: Int = 0, val newAlerts: Int = 0, val phoneOpen: Int? = null)
+
 sealed interface RadarEvent {
     /** A scan was started: show its live results. */
     data object OpenLive : RadarEvent
@@ -59,6 +63,8 @@ class RadarViewModel @Inject constructor(
     plan: vip.ringling.recon.data.ActionPlan,
     cleanup: vip.ringling.recon.data.CleanupRepository,
     known: vip.ringling.recon.data.KnownData,
+    watch: vip.ringling.recon.data.watch.WatchRepository,
+    phone: vip.ringling.recon.data.phone.PhoneCheckStore,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -89,14 +95,15 @@ class RadarViewModel @Inject constructor(
     /** Where the user stands across all saved scans. On its own, so reading every scan never holds up the radar. */
     val standing: StateFlow<Standing?> = plan.checkup.map { Standing(it) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
-    /** Accounts the saved scans found that nobody has decided about yet. */
-    val toCleanUp: StateFlow<Int> = cleanup.view.map { it.toReview }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    /** Deletion requests and opt-outs worth another look. */
-    val cleanupDue: StateFlow<Int> = cleanup.view.map { it.due(System.currentTimeMillis()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
-
-    /** Kinds of detail the saved scans say leaked. */
-    val leakedKinds: StateFlow<Int> = known.source.map { it.profile().leaked.size }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+    /** Each part starts empty, so a slow one doesn't hold up the others. */
+    val status: StateFlow<HomeStatus> = combine(
+        known.source.map { it.profile().leaked.size }.flowOn(Dispatchers.Default).onStart { emit(0) },
+        cleanup.view.map { it.toReview to it.due(System.currentTimeMillis()) }.onStart { emit(0 to 0) },
+        watch.items.map { it.size }.onStart { emit(0) },
+        watch.alerts.map { l -> l.count { !it.seen } }.onStart { emit(0) },
+        phone.status.onStart { emit(null) },
+    ) { leaked, (review, due), watching, alerts, checked -> HomeStatus(leaked, review, due, watching, alerts, checked?.open) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeStatus())
 
     /** How many modules are on, on its own, for the rail outside the radar. */
     val armed: StateFlow<Int> = state.map { it.armed }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState().armed)

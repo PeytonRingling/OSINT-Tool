@@ -389,6 +389,7 @@ fun ReconApp() {
                     composable("watch") {
                         vip.ringling.recon.ui.watch.WatchRoute(pad, onBack = { nav.back() }, onOpen = nav::openHistory, askNotifications = vip.ringling.recon.ui.cases.rememberNotificationRequest())
                     }
+                    composable("phone") { vip.ringling.recon.ui.phone.PhoneRoute(pad, onBack = { nav.back() }, onSpied = { nav.navigate("guides/spied") { launchSingleTop = true } }) }
                     composable("passwords") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
                         vip.ringling.recon.ui.passwords.PasswordAuditRoute(pad, onBack = { nav.back() }, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
@@ -495,9 +496,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     val vm: vip.ringling.recon.ui.radar.RadarViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val st by vm.state.collectAsStateWithLifecycle()
     val standing by vm.standing.collectAsStateWithLifecycle()
-    val toCleanUp by vm.toCleanUp.collectAsStateWithLifecycle()
-    val cleanupDue by vm.cleanupDue.collectAsStateWithLifecycle()
-    val leakedKinds by vm.leakedKinds.collectAsStateWithLifecycle()
+    val status by vm.status.collectAsStateWithLifecycle()
     val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
@@ -512,10 +511,10 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
             onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onKnown = { nav.navigate("known") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true }, onSeveral = { showSeveral = true },
-            onStorageDetails = onStorage,
+            onStorageDetails = onStorage, onWatch = nav::openWatchlist, onPhone = { nav.navigate("phone") { launchSingleTop = true } }, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } },
         ),
         contentPadding = pad, wide = expanded,
-        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp, cleanupDue = cleanupDue, leakedKinds = leakedKinds,
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, status = status,
     )
 }
 

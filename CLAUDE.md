@@ -353,3 +353,12 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   Sharing uses the app's only `FileProvider` (`<package>.share`, `cache/share`, one file, deleted at the next start). A picture shared INTO Recon opens here (`IncomingText.photo`: `content://` only, never Recon's own provider).
 - **Guides** (`domain/Guides`, `ui/guides`, routes `guides`, `guides/{id}`): what to do after a scam link, hacked account, leaked card/SSN, SIM swap, payment or lost phone. US advice and official links only (FTC, FCC, IRS, USA.gov; looked up December 2026).
   Ticks are stored by position in `HandledRepository` (`guideKey`, so they are in backups): only ADD steps at the end. Opened from the Lab, a scam verdict, the action plan, and a breach that leaked ID or card numbers (`Guides.forLeak`).
+
+## Phone check-up, Home redesign (added 2026-12-24)
+- **Phone check-up** (`domain/PhoneCheck` pure; `data/phone/PhoneInspector`, `PhoneCheckStore`; `ui/phone`, route `phone`, tile on Home): screen lock, age of the security patch, USB debugging, and apps that can read the
+  screen (accessibility), read notifications, are a device admin or the keyboard, hide their icon, or came from outside a known store. System apps are left out. Needs `QUERY_ALL_PACKAGES` (a hidden app is what narrower queries miss).
+  The app list is never saved, logged or sent. "I know it" and "new since last time" are hashes of app + powers, so an app that gains a power comes back. Not in backups. A failed read never says "all clear".
+  "Compare my apps" downloads HIBP's public list on a tap and matches package names to breached domains on the phone (`PhoneCheck.breached`); wording stays "the service was breached".
+  Checked on a real Android system only by `DeviceTest.phoneCheckReadsTheRealDevice` (emulator in the PR checks).
+- Stalkerware safety: the page and the guide `spied` say to get advice BEFORE removing anything, since removal can tip off whoever installed it (FTC). Keep that first.
+- **Home**: `HomeStatus` feeds six fixed tiles (lit when there is something to do) plus the guides row; Name/Address/Photo/List are lookups. The radar takes the height that is left (never below 210dp) and its text never goes under 9sp.

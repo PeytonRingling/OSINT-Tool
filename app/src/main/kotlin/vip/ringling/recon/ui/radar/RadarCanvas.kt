@@ -128,14 +128,17 @@ fun RadarCanvas(targets: List<RadarTarget>, onTarget: (RadarTarget) -> Unit, mod
                 if (t.key in labelled) {
                     val right = b.x < 195.0 + 40.0
                     val label = t.input.raw.let { if (it.length > 20) it.take(19) + "…" else it }
-                    val l1 = measurer.measure(label, androidx.compose.ui.text.TextStyle(fontFamily = MonoFont, fontSize = (9.5f * s).toSp(), color = text))
-                    val lx = if (right) pos.x + 11f * s else pos.x - 11f * s - l1.size.width
+                    val l1 = measurer.measure(label, androidx.compose.ui.text.TextStyle(fontFamily = MonoFont, fontSize = maxOf(9.5f * s, 10.sp.toPx()).toSp(), color = text))
+                    val lx = (if (right) pos.x + 11f * s else pos.x - 11f * s - l1.size.width).coerceIn(0f, maxOf(0f, w - l1.size.width))
                     drawText(l1, topLeft = Offset(lx, pos.y - l1.size.height * 0.5f))
                 }
             }
-            drawText(measurer, "CLOSER = HIGHER RISK", p(16.0, 400.0), style = androidx.compose.ui.text.TextStyle(fontFamily = MonoFont, fontSize = (8.5f * s).toSp(), color = muted, letterSpacing = (1.2f * s).toSp()))
-            val tc = measurer.measure((if (targets.size > MAX_BLIPS) "NEWEST $MAX_BLIPS OF ${targets.size}" else "${targets.size} TARGETS"), androidx.compose.ui.text.TextStyle(fontFamily = MonoFont, fontSize = (8.5f * s).toSp(), color = muted, letterSpacing = (1.2f * s).toSp()))
-            drawText(tc, topLeft = Offset(p(374.0, 0.0).x - tc.size.width, p(0.0, 400.0).y))
+            // In the corners of the view rather than of the radar, which can be much narrower.
+            val note = androidx.compose.ui.text.TextStyle(fontFamily = MonoFont, fontSize = maxOf(8.5f * s, 9.sp.toPx()).toSp(), color = muted, letterSpacing = (1.2f * s).toSp())
+            val legend = measurer.measure("CLOSER = HIGHER RISK", note)
+            val tc = measurer.measure((if (targets.size > MAX_BLIPS) "NEWEST $MAX_BLIPS OF ${targets.size}" else "${targets.size} TARGETS"), note)
+            val inset = minOf(20.dp.toPx(), p(16.0, 0.0).x); val y = minOf(p(0.0, 400.0).y, h - legend.size.height)
+            drawText(legend, topLeft = Offset(inset, y)); drawText(tc, topLeft = Offset(w - inset - tc.size.width, y))
         }
         // 48dp tap targets with spoken descriptions.
         blips.forEach { b ->
