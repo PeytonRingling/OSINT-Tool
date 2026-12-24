@@ -279,3 +279,12 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   Import still reads old plaintext backups. There is no passphrase recovery.
 - Case → Export → "Save evidence bundle (ZIP)" (`EvidenceBundle`): report.md, latest stored scan per target as JSON (registry/people excluded),
   manifest.json (capture times, SHA-256 per file) and `SHA256SUMS` (`sha256sum -c` compatible). `EvidenceBundle.verify` re-checks it.
+
+## Home, action plan, breach feed (added 2026-12-24)
+- **Action plan** (`ui/plan`, route `plan`): every fix across the latest scan of each target, To do / Done, opened from Home's standing card and the Log. `data/ActionPlan` is the one
+  source for Home, Log and plan. `CheckupFix.items` point at `finding/<id>?record=<scan id>`; "Mark done" writes `HandledRepository`. A fix is done only when every target is handled.
+  Advice that spans breaches (passkeys, stealer logs) is not `closable`: it clears when the breaches behind it are handled. Marking never changes a score.
+- **Breach feed** (`ui/breaches`, route `breaches`): HIBP's public `/breaches` list (no key; verified live: 1,059 entries, 1.1 MB), kept in memory for an hour. `BreachFeedBuilder` matches it on the phone
+  with accounts/domains in saved scans, so nothing about the user is sent. Wording must stay "account found there", never "your account was breached". archive.org hits are ignored (copies of other sites).
+- Home has no "New case" button (it is on Cases). `Exposure.fixFirst` gives password advice only for BREACH findings. Areas (ZIP/address/name) show counts everywhere, never "Clean".
+- Findings rows: severity tag on the title line, `TagRow` = 3 tags, risky first, then "+N". Results header: one save button (PDF/JSON menu). Registry verification sits after the records.

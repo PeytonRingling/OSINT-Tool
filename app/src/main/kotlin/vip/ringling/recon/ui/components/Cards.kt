@@ -47,6 +47,9 @@ import vip.ringling.recon.domain.neutral
 import vip.ringling.recon.domain.ModuleStatus
 import vip.ringling.recon.domain.Severity
 
+import vip.ringling.recon.ui.signal.StatusTag
+import vip.ringling.recon.ui.signal.Tone
+import vip.ringling.recon.ui.signal.tone
 import vip.ringling.recon.ui.theme.ReconMotion
 
 /** One module's results: header with live status, streamed rows, skeletons while running. */
@@ -159,30 +162,29 @@ fun FindingRow(finding: Finding, selected: Boolean, onClick: () -> Unit, modifie
         } else {
             Box(Modifier.size(10.dp).clip(CircleShape).background(severityColor(finding.severity)))
         }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(finding.title, style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // The tag sits on the title line only, so everything below it gets the full width.
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(finding.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = cs.onSurface, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (!finding.neutral) StatusTag(finding.severity.label, finding.severity.tone())
+                if (distance != null) Text(distance, style = MaterialTheme.typography.titleSmall, color = cs.primary)
+            }
             // Breach rows summarise in their first line (count · date); the rest of the text (story, advice) lives in the detail screen. Two lines, never one.
             val summary = if (finding.module == ModuleId.BREACH) finding.detail.lineSequence().first() else finding.detail
             Text(summary, style = MaterialTheme.typography.bodySmall, color = cs.onSurfaceVariant, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-            if (finding.tags.isNotEmpty()) {
-                val hot = severityColor(Severity.EXPOSED)
-                Text(
-                    androidx.compose.ui.text.buildAnnotatedString {
-                        finding.tags.forEachIndexed { i, t ->
-                            if (i > 0) append(" · ")
-                            if (t in finding.hotTags) withStyle(androidx.compose.ui.text.SpanStyle(color = hot)) { append(t) } else append(t)
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant,
-                )
-            }
+            if (finding.tags.isNotEmpty()) TagRow(finding.tags, finding.hotTags)
             finding.confidence?.takeIf { !hasPortrait }?.let { ConfidenceMeter(it, Modifier.padding(top = 4.dp)) }
         }
-        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            if (!finding.neutral) SeverityChip(finding.severity)
-            if (distance != null) Text(distance, style = MaterialTheme.typography.titleSmall, color = cs.primary)
-        }
-        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = cs.onSurfaceVariant)
+    }
+}
+
+/** Up to [max] tags, the risky ones first, then how many more there are. */
+@Composable
+fun TagRow(tags: List<String>, hot: Set<String>, modifier: Modifier = Modifier, max: Int = 3) {
+    val sorted = remember(tags, hot) { tags.sortedBy { it !in hot } }
+    androidx.compose.foundation.layout.FlowRow(modifier.padding(top = 2.dp), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        sorted.take(max).forEach { StatusTag(it, if (it in hot) Tone.ALERT else Tone.MUTED) }
+        if (sorted.size > max) StatusTag("+${sorted.size - max}", Tone.MUTED)
     }
 }
 
@@ -198,14 +200,16 @@ fun ExpandableText(text: String, modifier: Modifier = Modifier, collapsedLines: 
     val cs = MaterialTheme.colorScheme
     var expanded by rememberSaveable(key) { mutableStateOf(initiallyExpanded) }
     var overflows by remember(text) { mutableStateOf(false) }
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+    // The whole text is the button, so "Read more" needs no 48dp row of its own.
+    Column(
+        modifier.then(if (overflows || expanded) Modifier.clickable(role = Role.Button) { expanded = !expanded }.heightIn(min = 48.dp) else Modifier),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
         Text(
             text, style = style, color = cs.onSurfaceVariant, maxLines = if (expanded) Int.MAX_VALUE else collapsedLines,
             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, onTextLayout = { if (!expanded) overflows = it.hasVisualOverflow },
         )
-        if (overflows || expanded) {
-            TextButton(onClick = { expanded = !expanded }, Modifier.heightIn(min = 48.dp)) { Text(if (expanded) "Show less" else "Read more") }
-        }
+        if (overflows || expanded) Text(if (expanded) "Show less" else "Read more", style = MaterialTheme.typography.labelLarge, color = cs.primary)
     }
 }
 

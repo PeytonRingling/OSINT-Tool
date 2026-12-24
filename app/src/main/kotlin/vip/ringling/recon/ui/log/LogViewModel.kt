@@ -38,7 +38,7 @@ data class LogUiState(
 class LogViewModel @Inject constructor(
     private val history: HistoryRepository,
     private val snapshots: SnapshotRepository,
-    private val handled: vip.ringling.recon.data.HandledRepository,
+    plan: vip.ringling.recon.data.ActionPlan,
 ) : ViewModel() {
     private val mode = MutableStateFlow(LogMode.BY_TARGET)
 
@@ -47,8 +47,7 @@ class LogViewModel @Inject constructor(
     private var backup: Pair<List<vip.ringling.recon.domain.ScanRecord>, List<ScanSnapshot>>? = null
     private val undo = MutableStateFlow(0)
 
-    val state: StateFlow<LogUiState> = combine(snapshots.snapshots, mode, undo, history.records, handled.handled) { snaps, m, u, recs, hand ->
-        val checkup = vip.ringling.recon.domain.CheckupBuilder.build(recs) { f -> vip.ringling.recon.data.HandledRepository.keyOf(f) in hand }
+    val state: StateFlow<LogUiState> = combine(snapshots.snapshots, mode, undo, plan.checkup) { snaps, m, u, checkup ->
         LogUiState(LogMath.targets(snaps), snaps.sortedByDescending { it.ts }, m, undoCount = if (snaps.isEmpty()) u else 0, now = System.currentTimeMillis(), checkup = checkup)
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogUiState())
 

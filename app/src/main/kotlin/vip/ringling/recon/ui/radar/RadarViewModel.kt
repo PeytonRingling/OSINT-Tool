@@ -39,6 +39,9 @@ data class RadarUiState(
     val armed: Int get() = enabled.size
 }
 
+/** [checkup] is null when nothing has been scanned yet. */
+data class Standing(val checkup: vip.ringling.recon.domain.Checkup?)
+
 sealed interface RadarEvent {
     /** A scan was started: show its live results. */
     data object OpenLive : RadarEvent
@@ -51,6 +54,7 @@ class RadarViewModel @Inject constructor(
     private val controller: ScanController,
     private val history: HistoryRepository,
     private val snapshots: vip.ringling.recon.data.SnapshotRepository,
+    plan: vip.ringling.recon.data.ActionPlan,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -77,6 +81,9 @@ class RadarViewModel @Inject constructor(
         val modules = detected?.let { t -> controller.modulesFor(ScanInput(q, t)).filter { it in enabled } }.orEmpty()
         RadarUiState(q, detected, modules, enabled, auto, past, running)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000, replayExpirationMillis = 0), RadarUiState())
+
+    /** Where the user stands across all saved scans. On its own, so reading every scan never holds up the radar. */
+    val standing: StateFlow<Standing?> = plan.checkup.map { Standing(it) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** How many modules are on, on its own, for the rail outside the radar. */
     val armed: StateFlow<Int> = state.map { it.armed }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState().armed)

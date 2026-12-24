@@ -42,10 +42,6 @@ class MainViewModel @Inject constructor(
     fun backupSaved(partial: Boolean) { viewModelScope.launch { settingsRepo.recordBackup(partial) } }
     fun dismissWelcome() { viewModelScope.launch { settingsRepo.setOnboarded() } }
     /** Set when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
-    private val _newCase = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val newCaseRequested: StateFlow<Boolean> = _newCase
-    fun requestNewCase() { _newCase.value = true }
-    fun consumeNewCase() { _newCase.value = false }
 
     /** Pin a scanned target to a case (only the target is kept, never findings). */
     fun pin(caseId: String, input: vip.ringling.recon.domain.ScanInput) { viewModelScope.launch { caseFiles.addTarget(caseId, input.type, input.raw) } }

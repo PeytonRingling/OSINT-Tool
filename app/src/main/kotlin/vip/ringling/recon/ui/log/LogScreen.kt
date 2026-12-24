@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -67,6 +68,7 @@ data class LogActions(
     val onClearAll: () -> Unit = {},
     val onRescanAll: () -> Unit = {},
     val onUndoClear: () -> Unit = {},
+    val onPlan: () -> Unit = {},
 )
 
 fun ago(ts: Long, now: Long): String {
@@ -110,7 +112,7 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
                     Text("${state.scanCount} SCANS\n${state.targets.size} TARGETS", color = sig.muted, textAlign = TextAlign.End, style = ReconType.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.08.sp))
                 }
             }
-            state.checkup?.takeIf { it.fixes.isNotEmpty() && q.isEmpty() }?.let { c -> item(key = "checkup") { CheckupCard(c) } }
+            state.checkup?.takeIf { it.fixes.isNotEmpty() && q.isEmpty() }?.let { c -> item(key = "checkup") { PlanLink(c, actions.onPlan) } }
             if (state.scanCount > 4) item { vip.ringling.recon.ui.signal.SignalTextField(query, { query = it }, "Search the log", description = "Search the log") }
             item { SegmentedControl(LogMode.entries.map { it.label }, state.mode.ordinal, { actions.onMode(LogMode.entries[it]) }, Modifier.padding(top = 4.dp, bottom = 4.dp)) }
             if (state.undoCount > 0) item {
@@ -170,7 +172,8 @@ private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onDelete: () 
             Text("${t.type.label} · ${t.scans.size} scan${if (t.scans.size == 1) "" else "s"} · ${ago(t.latest.ts, now)}", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
         }
         if (t.isArea) {
-            if (t.latest.records == 0) StatusTag("Clean", Tone.SAFE) else StatusTag(t.latest.records?.let { "$it records" } ?: "Area scan", Tone.INFO)
+            // A count, never a verdict: an empty registry search says nothing about how safe a place is.
+            StatusTag(t.latest.records?.let { "$it record${if (it == 1) "" else "s"}" } ?: "Area scan", if (t.latest.records == 0) Tone.MUTED else Tone.INFO)
         } else if (t.scans.size > 1) {
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Sparkline(t.risks, tone, Modifier.size(width = 72.dp, height = 28.dp))
@@ -203,21 +206,20 @@ private fun ScanRow(s: ScanSnapshot, now: Long, onOpen: () -> Unit) {
 private fun Modifier.combinedClickableOpen(onOpen: () -> Unit): Modifier = this.combinedClickable(onClickLabel = "Open results", onClick = onOpen)
 
 
-/** Top fixes across everything scanned, ranked by how many targets each one helps. */
+/** One line into the action plan. */
 @Composable
-private fun CheckupCard(c: vip.ringling.recon.domain.Checkup) {
+private fun PlanLink(c: vip.ringling.recon.domain.Checkup, onOpen: () -> Unit) {
     val sig = ReconTheme.signal
-    vip.ringling.recon.ui.signal.HairPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel("Security checkup"); SignalLabel("${c.targetCount} target${if (c.targetCount == 1) "" else "s"} · worst ${c.worstRisk} · ${c.exposedTotal} exposed") }
-            c.fixes.take(3).forEachIndexed { i, f ->
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("${i + 1}. ${f.title}", color = if (f.urgent) sig.alertText else sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
-                    Text(f.detail, color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                    Text("Helps ${f.targets.size} target${if (f.targets.size == 1) "" else "s"}: " + f.targets.take(3).joinToString(", ") + if (f.targets.size > 3) " +${f.targets.size - 3}" else "", color = sig.signal, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
-                }
+    HairPanel(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().combinedClickableOpen(onOpen).heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                SignalLabel("Action plan · ${c.fixes.size} to do")
+                Text(c.fixes.first().title, color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (c.fixes.size > 3) Text("+ ${c.fixes.size - 3} more fixes", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
         }
     }
 }

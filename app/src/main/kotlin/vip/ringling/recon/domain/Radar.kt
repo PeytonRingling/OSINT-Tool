@@ -20,7 +20,8 @@ data class RadarTarget(
     val key: String get() = "${input.type.name}:${input.raw}"
     val isArea: Boolean get() = input.type.countsOnly
     val critical: Boolean get() = !isArea && risk >= 50
-    val clean: Boolean get() = if (isArea) records == 0 else risk == 0
+    /** Never true for area and name searches: finding no records is not a verdict. */
+    val clean: Boolean get() = !isArea && risk == 0
 }
 
 data class Blip(val target: RadarTarget, val x: Double, val y: Double)

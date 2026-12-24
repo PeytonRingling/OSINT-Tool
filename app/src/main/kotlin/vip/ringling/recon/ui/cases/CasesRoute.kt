@@ -41,13 +41,12 @@ import vip.ringling.recon.ui.ReconActions
 
 /** Cases list (phone). Large screens use [vip.ringling.recon.ui.cases.CasesWorkspace]. */
 @Composable
-fun CasesRoute(pad: PaddingValues, newCase: Boolean, onNewCaseShown: () -> Unit, onOpen: (String) -> Unit) {
+fun CasesRoute(pad: PaddingValues, onOpen: (String) -> Unit) {
     val vm: CasesViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
     var showNew by rememberSaveable { mutableStateOf(false) }
     var showWatch by rememberSaveable { mutableStateOf(false) }
     val askNotifications = rememberNotificationRequest()
-    LaunchedEffect(newCase) { if (newCase) { showNew = true; onNewCaseShown() } }
     if (showNew) NewCaseDialog(onDismiss = { showNew = false }, onCreate = { name -> showNew = false; vm.create(name, null, onOpen) })
     if (showWatch) AddWatchDialog(onDismiss = { showWatch = false }, onAdd = { vm.addWatch(it); askNotifications(); showWatch = false })
     CasesScreen(st, CasesActions(onOpen = { onOpen(it.file.id) }, onNewCase = { showNew = true }, onAddWatch = { showWatch = true }, onRemoveWatch = vm::removeWatch), contentPadding = pad)
@@ -145,14 +144,13 @@ fun CaseTimelineRoute(pad: PaddingValues, actions: ReconActions, onBack: () -> U
 
 /** Cases on large screens: 280dp list pane + the selected case's canvas (link graph, then Targets/Pivots/Notes/Changes below). Selection lives in the route ("cases/{id}"). */
 @Composable
-fun CasesWorkspace(pad: PaddingValues, newCase: Boolean, onNewCaseShown: () -> Unit, selectedId: String?, onSelect: (String) -> Unit, detail: @Composable () -> Unit) {
+fun CasesWorkspace(pad: PaddingValues, selectedId: String?, onSelect: (String) -> Unit, detail: @Composable () -> Unit) {
     val vm: CasesViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
     val sig = ReconTheme.signal
     var showNew by rememberSaveable { mutableStateOf(false) }
     var showWatch by rememberSaveable { mutableStateOf(false) }
     val askNotifications = rememberNotificationRequest()
-    LaunchedEffect(newCase) { if (newCase) { showNew = true; onNewCaseShown() } }
     if (showNew) NewCaseDialog(onDismiss = { showNew = false }, onCreate = { name -> showNew = false; vm.create(name, null, onSelect) })
     if (showWatch) AddWatchDialog(onDismiss = { showWatch = false }, onAdd = { vm.addWatch(it); askNotifications(); showWatch = false })
     var pane by rememberSaveable { mutableStateOf(280f) }

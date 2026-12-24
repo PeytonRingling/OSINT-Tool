@@ -15,7 +15,11 @@ import kotlinx.coroutines.withContext
 import vip.ringling.recon.data.EvidenceReview
 import vip.ringling.recon.data.PdfWriter
 import vip.ringling.recon.data.db.NotebookEntry
+import vip.ringling.recon.ui.signal.HairPanel
+import vip.ringling.recon.ui.signal.ProgressLine
 import vip.ringling.recon.ui.signal.SignalButton
+import vip.ringling.recon.ui.signal.SignalLabel
+import vip.ringling.recon.ui.theme.ReconTheme
 
 internal data class IndexCard(val entry: NotebookEntry, val labels: Set<String>, val hashes: Set<String>)
 
@@ -42,27 +46,35 @@ internal fun ReviewTools(cards: List<IndexCard>, selected: List<NotebookEntry>, 
     var error by remember { mutableStateOf(false) }
     val tasks = remember(cards) { cards.filter { it.entry.body.startsWith("[ ] ") || it.entry.body.startsWith("[x] ") } }
     val labels = remember(cards) { cards.flatMap { it.labels }.groupingBy { it }.eachCount() }
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("Use #tags and /folders in notes. Add #star to bookmark. Start a task with [ ] and mark it [x] when done.")
+    val sig = ReconTheme.signal
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("Use #tags and /folders in notes. Add #star to bookmark. Start a task with [ ] and mark it [x] when done.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
         if (tasks.isNotEmpty()) {
             val done = tasks.count { it.entry.body.startsWith("[x] ") }
-            Text("$done of ${tasks.size} tasks complete")
-            LinearProgressIndicator(progress = { done.toFloat() / tasks.size }, modifier = Modifier.fillMaxWidth())
-            TextButton({ search("[ ] ") }) { Text("Show open tasks") }
-        }
-        FlowRow {
-            labels.entries.sortedByDescending { it.value }.take(24).forEach { (tag, count) ->
-                TextButton({ search(tag) }) { Text("$tag ($count)") }
+            HairPanel(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("$done of ${tasks.size} tasks complete", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                    ProgressLine(done.toFloat() / tasks.size)
+                    SignalButton("Show open tasks", { search("[ ] ") }, Modifier.fillMaxWidth())
+                }
             }
         }
-        if (selected.isEmpty()) Text("Select one entry to explore its connections or two to compare.")
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            labels.entries.sortedByDescending { it.value }.take(24).forEach { (tag, count) ->
+                SignalButton("$tag  $count", { search(tag) }, mono = true)
+            }
+        }
+        if (selected.isEmpty()) Text("Select one entry to explore its connections or two to compare.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
         else {
-            TextButton({ select(emptyList()) }) { Text("Clear selection (${selected.size})") }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                Text("${selected.size} selected", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
+                TextButton({ select(emptyList()) }) { Text("Clear") }
+            }
             if (selected.size == 1) {
                 val anchor = cards.first { it.entry.id == selected.single().id }
-                Text("Links from ${anchor.entry.source}")
+                SignalLabel("Links from ${anchor.entry.source}")
                 val edges = remember(anchor, cards) { connections(anchor, cards) }
-                if (edges.isEmpty()) Text("No shared tags, sources or hashes.")
+                if (edges.isEmpty()) Text("No shared tags, sources or hashes.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
                 if (edges.isNotEmpty()) {
                     val shown = edges.take(6)
                     val accent = MaterialTheme.colorScheme.primary

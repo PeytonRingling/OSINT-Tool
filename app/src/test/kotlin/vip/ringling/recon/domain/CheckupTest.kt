@@ -27,6 +27,21 @@ class CheckupTest {
         assertNull(CheckupBuilder.build(listOf(rec("83646", 1, type = InputType.ZIP))))
     }
 
+    @Test fun handledFixesMoveToDoneOnlyWhenEveryTargetIsHandled() {
+        val a = rec("a@x.com", 1, breach("Adobe", "Passwords"), breach("Zynga")); val b = rec("b@x.com", 1, breach("Adobe", "Passwords").copy(detail = "other"))
+        val half = CheckupBuilder.build(listOf(a, b)) { it.title == "Adobe" && it.detail == "d" }!!
+        assertTrue(half.done.isEmpty(), "still open for the second address")
+        val c = CheckupBuilder.build(listOf(a, b)) { it.title == "Adobe" }!!
+        assertEquals(listOf("Change passwords from Adobe"), c.done.map { it.title }); assertEquals(listOf("a@x.com", "b@x.com"), c.done.single().targets)
+        assertEquals(listOf("Review details leaked by Zynga"), c.fixes.map { it.title })
+        assertEquals(0.5f, c.progress); assertEquals("a@x.com1", c.fixes.single().items.single().recordId)
+    }
+
+    @Test fun adviceThatSpansBreachesCannotBeTickedOnItsOwn() {
+        val c = CheckupBuilder.build(listOf(rec("a@x.com", 1, breach("Adobe", "Passwords"))))!!
+        assertEquals(listOf(true, false), listOf("Change passwords from Adobe", "Move key accounts to passkeys").map { t -> c.fixes.single { it.title == t }.closable })
+    }
+
     @Test fun stealerLogsComeFirst() {
         val stealer = Finding("BREACH-hibp-S", ModuleId.BREACH, "Stealer", "d", Severity.EXPOSED, facts = listOf(Fact("Flags", "Stealer log")), tags = listOf("Passwords"))
         val c = CheckupBuilder.build(listOf(rec("a@x.com", 1, stealer), rec("b@x.com", 1, breach("Adobe", "Passwords")), rec("c@x.com", 1, breach("Adobe", "Passwords"))))!!

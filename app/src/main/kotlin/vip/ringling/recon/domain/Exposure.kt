@@ -88,6 +88,12 @@ object Exposure {
         return out
     }
 
+    /** The first line of a finding without the DNS record it quotes: "v=DMARC1; p=none — spoofed mail is delivered" reads "Spoofed mail is delivered". */
+    fun Finding.issue(): String {
+        val line = detail.lineSequence().firstOrNull().orEmpty()
+        return if (line.startsWith("v=", ignoreCase = true) && " — " in line) line.substringAfter(" — ").replaceFirstChar { it.uppercase() } else line
+    }
+
     fun hasStealerLogs(findings: List<Finding>) = findings.any { f -> f.module == ModuleId.BREACH && f.facts.any { it.label == "Flags" && it.value.contains("stealer", ignoreCase = true) } }
 
     /** Up to three ordered actions: stealer logs first, then passwords, then passkeys; non-breach scans list their top exposed findings. */
@@ -98,16 +104,19 @@ object Exposure {
         val exposed = scored.filter { it.severity == Severity.EXPOSED }
         val breaches = scored.filter { it.module == ModuleId.BREACH }
         if (breaches.isEmpty()) {
-            return exposed.take(3).map { FixStep(it.title, it.detail.lineSequence().first().ifBlank { it.title }, urgent = false, findingIds = listOf(it.id)) }.mapIndexed { i, s -> s.copy(urgent = i == 0) }
+            return exposed.take(3).map { FixStep(it.title, it.issue().ifBlank { it.title }, urgent = false, findingIds = listOf(it.id)) }.mapIndexed { i, s -> s.copy(urgent = i == 0) }
         }
         val steps = mutableListOf<FixStep>()
         if (hasStealerLogs(findings)) steps += FixStep("Treat a device as compromised", "Stealer logs come from infected devices.", true, breaches.filter { f -> f.facts.any { it.label == "Flags" && it.value.contains("stealer", ignoreCase = true) } }.map { it.id })
-        val (credentials, details) = exposed.partition { f -> f.hotTags.isEmpty() || f.hotTags.any { t -> CREDENTIAL_WORDS.any { t.contains(it, ignoreCase = true) } } }
+        // Only breaches can leak a password: an exposed profile or DNS setting needs its own fix.
+        val (leaked, others) = exposed.partition { it.module == ModuleId.BREACH }
+        val (credentials, details) = leaked.partition { f -> f.hotTags.isEmpty() || f.hotTags.any { t -> CREDENTIAL_WORDS.any { t.contains(it, ignoreCase = true) } } }
         if (credentials.isNotEmpty()) steps += FixStep("Rotate exposed passwords", "${credentials.size} finding${if (credentials.size == 1) "" else "s"} flagged as exposed.", steps.isEmpty(), credentials.map { it.id })
         // Phone numbers, addresses, IDs and card data: changing a password does nothing about those.
         if (details.isNotEmpty()) steps += FixStep("Review exposed personal details", "${details.size} finding${if (details.size == 1) "" else "s"} with details a new password can't fix.", steps.isEmpty(), details.map { it.id })
         val withPasswords = breaches.filter { f -> f.tags.any { it.contains("password", ignoreCase = true) } }
-        steps += FixStep("Move key accounts to passkeys", "No password left to steal.", steps.isEmpty(), withPasswords.map { it.id })
+        others.forEach { steps += FixStep(it.title, it.issue().ifBlank { it.title }, steps.isEmpty(), listOf(it.id)) }
+        if (credentials.isNotEmpty() || withPasswords.isNotEmpty() || steps.isEmpty()) steps += FixStep("Move key accounts to passkeys", "No password left to steal.", steps.isEmpty(), withPasswords.map { it.id })
         return steps.take(3)
     }
 }
