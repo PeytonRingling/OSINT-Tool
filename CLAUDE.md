@@ -343,3 +343,13 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - **Breach feed**: search over the whole public list (`BreachFeed.search`), and an opt-in daily alert (`data/watch/FeedAlert.kt`) for a breach published since the last check at a service where a saved scan found an account.
   It asks HIBP's tiny `/latestbreach` first and downloads the list only when that is newer (`AppSettings.feedSeen`). A failed check, a blocked notification or a session-only database leaves `feedSeen` alone, so nothing is skipped.
   The notification gives a number, never a service or account name; its tap (`IncomingText.ACTION_BREACHES`) only opens the page. Targets marked "Not mine" don't count, on the page either.
+
+## Lab redesign, photo cleaner, guides (added 2026-12-24)
+- **Lab** opens on one box ("Is this safe?"): `LabRouter.detect` (pure) picks the tool for pasted text (link, message, headers, code); the button names what it found. A link is only put in the link tool, never followed on its own.
+  Tools are `LabTool`; each has a back header (system back returns to the box). `LabActions` / `LabIncoming` are its only wiring. `key(tool, opened)` starts a tool afresh each time.
+- **Clean a photo** (`domain/PhotoCleaner`, pure; `data/lab/PhotoClean`): copies the compressed picture byte for byte and keeps only what is on an allow list (JPEG segments, PNG/WebP chunks), so unknown data goes too, as do trailing
+  data and hidden previews. The orientation is the only tag written back. Other kinds (HEIC) are saved again as JPEG. The result is read again before it is offered; anything that can't be read is refused, never called clean.
+  Checked on real JPEG/PNG/WebP files: pixel-identical. Android can hide the GPS tag from Recon, and the screen says so. Files are named `photo.<ext>` (original names hold dates).
+  Sharing uses the app's only `FileProvider` (`<package>.share`, `cache/share`, one file, deleted at the next start). A picture shared INTO Recon opens here (`IncomingText.photo`: `content://` only, never Recon's own provider).
+- **Guides** (`domain/Guides`, `ui/guides`, routes `guides`, `guides/{id}`): what to do after a scam link, hacked account, leaked card/SSN, SIM swap, payment or lost phone. US advice and official links only (FTC, FCC, IRS, USA.gov; looked up December 2026).
+  Ticks are stored by position in `HandledRepository` (`guideKey`, so they are in backups): only ADD steps at the end. Opened from the Lab, a scam verdict, the action plan, and a breach that leaked ID or card numbers (`Guides.forLeak`).
