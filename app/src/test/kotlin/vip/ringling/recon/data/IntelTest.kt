@@ -159,12 +159,12 @@ class EmailAndDorksTest {
     @Test fun gmailTricksRoleAndDisposable() {
         val g = EmailAnalysis.analyze("john.smith+shop@gmail.com", false, listOf("alt1.gmail-smtp-in.l.google.com"))
         assertEquals("johnsmith@gmail.com", g.facts.first { it.label == "Canonical Gmail address" }.value)
-        assertTrue(g.pivots.any { it.query == "john.smith" } && g.pivots.any { it.query == "johnsmith@gmail.com" } && g.pivots.any { it.query == "john.smith@gmail.com" })
+        assertTrue(g.pivots.any { it.query == "@john.smith" } && g.pivots.any { it.query == "johnsmith@gmail.com" } && g.pivots.any { it.query == "john.smith@gmail.com" })
         assertTrue("shop" in g.detail && "Google" in g.detail)
         val d = EmailAnalysis.analyze("x@mailinator.com", true, null)
         assertEquals(Severity.EXPOSED, d.severity); assertEquals("Disposable address", d.title)
         val r = EmailAnalysis.analyze("info@acme.io", false, emptyList())
-        assertTrue("Role account" in r.tags && "No MX records" in r.tags && r.pivots.none { it.query == "info" } && r.pivots.any { it.query == "acme.io" })
+        assertTrue("Role account" in r.tags && "No mail servers" in r.tags && r.pivots.none { it.query == "info" } && r.pivots.any { it.query == "acme.io" })
         assertEquals("Microsoft 365 / Outlook", EmailAnalysis.provider(listOf("acme-io.mail.protection.outlook.com")))
     }
 

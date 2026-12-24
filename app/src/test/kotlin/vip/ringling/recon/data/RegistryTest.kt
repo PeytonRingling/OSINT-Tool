@@ -58,7 +58,8 @@ class IdahoParsingTest {
         assertEquals(60, m.totalMatches); assertEquals(4, m.pages); assertEquals(2, m.rows.size, "only rows present are returned")
         val e = IdahoRegistryAdapter.parseResults(fixture("idaho_zip_empty.html"))
         assertEquals(0, e.totalMatches); assertTrue(e.rows.isEmpty())
-        assertEquals(0, IdahoRegistryAdapter.parseResults("<html><body>garbage</body></html>").rows.size)
+        // A page that is neither a result list nor "no matches" is a failed lookup, never an empty (reassuring) one.
+        kotlin.test.assertFailsWith<vip.ringling.recon.data.sources.registry.AdapterUnavailable> { IdahoRegistryAdapter.parseResults("<html><body>garbage</body></html>") }
     }
 
     @Test fun parsesDetailOffensesAndStatus() {
