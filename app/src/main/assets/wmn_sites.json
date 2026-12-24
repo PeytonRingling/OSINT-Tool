@@ -352,7 +352,8 @@
    "foundMsg": "\"id\":",
    "category": "social",
    "profileUrl": "https://beta.cent.co/{u}/",
-   "known": "alex"
+   "known": "alex",
+   "disabled": "beta.cent.co no longer exists (its name doesn't resolve; checked 2026-12-24)"
   },
   {
    "name": "cfx.re",
@@ -593,7 +594,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "Follow",
    "category": "social",
-   "known": "john"
+   "known": "john",
+   "disabled": "The rule matches the word 'Follow', which is on pages for any handle, and WhatsMyName has dropped the site (checked 2026-12-24)"
   },
   {
    "name": "DeviantArt",
@@ -653,7 +655,8 @@
    "foundMsg": "\"id\":",
    "category": "music",
    "profileUrl": "https://www.discogs.com/user/{u}",
-   "known": "damiano84"
+   "known": "damiano84",
+   "disabled": "The API answers 401 to every request without an account token (checked 2026-12-24)"
   },
   {
    "name": "Discord (Invite)",
@@ -2388,7 +2391,8 @@
    "foundMsg": "\"name\":",
    "category": "hobby",
    "profileUrl": "https://apps.runescape.com/runemetrics/app/overview/player/{u}",
-   "known": "Thomas"
+   "known": "Thomas",
+   "disabled": "apps.runescape.com no longer exists (its name doesn't resolve; checked 2026-12-24)"
   },
   {
    "name": "ruVoIP.net",
@@ -2435,7 +2439,8 @@
    "foundMsg": "\"compilationId\":\"",
    "category": "hobby",
    "profileUrl": "https://www.scribd.com/search?query={u}&verbatim=true",
-   "known": "WebBreacher"
+   "known": "WebBreacher",
+   "disabled": "It searches document text, so any common word counts as an account (checked 2026-12-24)"
   },
   {
    "name": "Searchengines",
