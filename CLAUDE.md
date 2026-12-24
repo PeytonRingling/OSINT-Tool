@@ -289,3 +289,14 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   with accounts/domains in saved scans, so nothing about the user is sent. Wording must stay "account found there", never "your account was breached". archive.org hits are ignored (copies of other sites).
 - Home has no "New case" button (it is on Cases). `Exposure.fixFirst` gives password advice only for BREACH findings. Areas (ZIP/address/name) show counts everywhere, never "Clean".
 - Findings rows: severity tag on the title line, `TagRow` = 3 tags, risky first, then "+N". Results header: one save button (PDF/JSON menu). Registry verification sits after the records.
+
+## Clean up, finding page, System parts (added 2026-12-24)
+- **Clean up** (`ui/cleanup`, route `cleanup`, row on Home): *Accounts* lists what username/e-mail scans found (`AccountCleanup`, pure; the latest scan that ran IDENTITY per target) with
+  Keep / I closed it / Not mine; a closed account a later scan still finds says "Still showing". *Data brokers* is a checklist (`Brokers`) with asked/removed dates and "check again" (30/90 days).
+  Links only: Recon never fills in or sends an opt-out. `CloseGuides` holds official help pages found by search in December 2026; a site without one gets a web search that names the service, never the account.
+  The broker addresses come from published guides and were NOT opened from here: re-check them now and then. Radaris and PeekYou are left out (sources conflict).
+  `CleanupRepository` stores hashes only (target + site) and ignores writes in a temporary session. Not in backups.
+- **Finding page** (`FindingDetail`): `Section`/`Divider` are shared with `BreachDetail`; copy/share in the header, one Save menu (evidence PDF, JSON), raw data closed by default. The made-up "weight" ring is gone: don't bring back a number the score doesn't use.
+- **System** = four parts (`SysPart`: Privacy, Sources, Data, App). Other screens open a part with `openSystem(part)` in `ReconApp`. API keys live under Sources: texts say "System → Sources".
+- **Home**: `pastMatches` lists saved targets while typing; tapping one opens its last scan (areas and names, which are never stored, run again).
+- Lab: icon tiles, Paste/Clear on the text boxes, first screenshots (`16*`).

@@ -163,7 +163,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
 
     @Test fun radar_idle() = shot("01_radar_idle") { expanded, pad ->
-        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan))
+        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan), toCleanUp = 14)
     }
 
     @Test fun radar_typing() = shot("02_radar_typing") { expanded, pad ->
@@ -171,6 +171,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             vip.ringling.recon.ui.radar.RadarUiState(
                 query = "test.user@example.com", detected = InputType.EMAIL,
                 modules = listOf(ModuleId.BREACH, ModuleId.IDENTITY, ModuleId.EMAILINTEL, ModuleId.CODE), targets = radarTargets,
+                matches = vip.ringling.recon.domain.pastMatches("test.user", radarTargets, 2),
             ),
             vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan),
         )
@@ -512,9 +513,64 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         val info = ReleaseInfo(12, "u", "Recon.apk", 4_057_192, null, "2026-10-15T01:02:03Z", null)
         SettingsScreen(
             SettingsUiState(AppSettings(), mapOf(ApiKeyId.HIBP to "demo-hibp-key-0000", ApiKeyId.GITHUB to "github_pat_demo"), history.size, "0.1.11", 11, UpdateState.Available(info)),
-            SettingsActions(), contentPadding = pad,
+            SettingsActions(), contentPadding = pad, initialPart = vip.ringling.recon.ui.settings.SysPart.APP,
         )
     }
+
+    private fun system(name: String, part: vip.ringling.recon.ui.settings.SysPart, settings: AppSettings = AppSettings()) = shot(name, tab = Tab.SETTINGS) { _, pad ->
+        SettingsScreen(
+            SettingsUiState(settings, mapOf(ApiKeyId.HIBP to "demo-hibp-key-0000"), history.size, "0.1.0", dbStatus = vip.ringling.recon.data.db.DbStatus(true)),
+            SettingsActions(), contentPadding = pad, initialPart = part,
+        )
+    }
+
+    @Test fun settings_sources() = system("10c_settings_sources", vip.ringling.recon.ui.settings.SysPart.SOURCES)
+    @Test fun settings_data() = system("10d_settings_data", vip.ringling.recon.ui.settings.SysPart.DATA)
+    @Test fun settings_locked() = system("10e_settings_app_lock", vip.ringling.recon.ui.settings.SysPart.PRIVACY, AppSettings(appLock = true, opsec = true))
+
+    @Test fun account_detail() = shot("07c_detail_account", tab = null) { _, pad ->
+        FindingDetail(
+            Finding(
+                "IDENTITY-GitLab", ModuleId.IDENTITY, "GitLab", "Name: Test User · Location: Exampleville", Severity.INFO, "https://gitlab.com/testuser", """{"site":"GitLab"}""", vip.ringling.recon.domain.Confidence.HIGH,
+                facts = listOf(vip.ringling.recon.domain.Fact("Name", "Test User"), vip.ringling.recon.domain.Fact("Location", "Exampleville"), vip.ringling.recon.domain.Fact("Joined", "2016")),
+                pivots = listOf(vip.ringling.recon.domain.Pivot("Search @testuser_dev", "@testuser_dev")), tags = listOf("Public profile"),
+            ),
+            DetailActions(), onBack = {}, contentPadding = pad,
+        )
+    }
+
+    private val cleanupView by lazy {
+        fun hit(name: String, host: String) = Finding("IDENTITY-$name", ModuleId.IDENTITY, name, "d", Severity.INFO, "https://$host/testuser")
+        val rows = listOf(hit("GitHub", "github.com"), hit("Tumblr", "testuser.tumblr.com"), hit("Chess.com", "chess.com"), hit("Old Forum", "forum.example.org"), hit("Flickr", "flickr.com"), hit("Reddit", "reddit.com"))
+        val t = ScanInput("testuser", InputType.USERNAME)
+        val marks = mapOf("Flickr" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.CLOSED, NOW), "Reddit" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.KEEP, NOW))
+        val day = 86_400_000L
+        vip.ringling.recon.data.CleanupView(
+            vip.ringling.recon.domain.AccountCleanup.build(listOf(vip.ringling.recon.domain.ScanRecord("c", t, NOW, rows))) { _, s -> marks[s] }, 1,
+            mapOf("spokeo" to vip.ringling.recon.domain.BrokerMark(vip.ringling.recon.domain.BrokerState.REMOVED, NOW - 9 * day), "whitepages" to vip.ringling.recon.domain.BrokerMark(vip.ringling.recon.domain.BrokerState.REQUESTED, NOW - 3 * day),
+                "nuwber" to vip.ringling.recon.domain.BrokerMark(vip.ringling.recon.domain.BrokerState.REQUESTED, NOW - 40 * day)),
+        )
+    }
+
+    @Test fun cleanup_accounts() = shot("15_cleanup_accounts", tab = null) { _, pad ->
+        vip.ringling.recon.ui.cleanup.CleanupScreen(vip.ringling.recon.ui.cleanup.CleanupUiState(cleanupView), vip.ringling.recon.ui.cleanup.CleanupActions(), contentPadding = pad, now = NOW)
+    }
+
+    @Test fun cleanup_brokers() = shot("15b_cleanup_brokers", tab = null) { _, pad ->
+        vip.ringling.recon.ui.cleanup.CleanupScreen(vip.ringling.recon.ui.cleanup.CleanupUiState(cleanupView), vip.ringling.recon.ui.cleanup.CleanupActions(), contentPadding = pad, initialTab = 1, now = NOW)
+    }
+
+    private fun lab(name: String, tool: Int, message: String = "") = shot(name, tab = Tab.LAB) { _, pad ->
+        val http = vip.ringling.recon.data.net.Http(); val e = vip.ringling.recon.data.net.Endpoints()
+        val keys = object : vip.ringling.recon.data.secret.ApiKeys { override val keys = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<ApiKeyId, String>()); override fun set(id: ApiKeyId, value: String) = Unit }
+        vip.ringling.recon.ui.lab.LabScreen(
+            remember { vip.ringling.recon.ui.lab.LabViewModel(vip.ringling.recon.data.lab.LinkTracer(http), vip.ringling.recon.data.sources.breach.PwnedPasswords(http), vip.ringling.recon.data.lab.LinkIntel(http, e), vip.ringling.recon.data.lab.VirusTotal(http, keys, e)) },
+            onPivot = {}, contentPadding = pad, initialTool = tool, initialMessage = message,
+        )
+    }
+
+    @Test fun lab_headers() = lab("16_lab", 0)
+    @Test fun lab_message() = lab("16b_lab_message", 1, "URGENT: your PayPal account will be suspended today. Verify your password now at http://paypal.com.account-check.example/login")
 
     @Test fun settings() = shot("10_settings", tab = Tab.SETTINGS) { _, pad ->
         SettingsScreen(
