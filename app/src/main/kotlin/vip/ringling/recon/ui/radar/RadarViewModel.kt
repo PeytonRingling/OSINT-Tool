@@ -45,8 +45,8 @@ data class RadarUiState(
 /** [checkup] is null when nothing has been scanned yet. */
 data class Standing(val checkup: vip.ringling.recon.domain.Checkup?)
 
-/** What Home's tiles say. [phoneOpen] is null until the first phone check-up. */
-data class HomeStatus(val leakedKinds: Int = 0, val toCleanUp: Int = 0, val cleanupDue: Int = 0, val watching: Int = 0, val newAlerts: Int = 0, val phoneOpen: Int? = null)
+/** What Home's tiles say. [phoneOpen] is null until the first phone check-up. [toLock] counts accounts scans point at without two-step sign-in. */
+data class HomeStatus(val leakedKinds: Int = 0, val toCleanUp: Int = 0, val cleanupDue: Int = 0, val watching: Int = 0, val newAlerts: Int = 0, val phoneOpen: Int? = null, val toLock: Int = 0)
 
 sealed interface RadarEvent {
     /** A scan was started: show its live results. */
@@ -65,6 +65,7 @@ class RadarViewModel @Inject constructor(
     known: vip.ringling.recon.data.KnownData,
     watch: vip.ringling.recon.data.watch.WatchRepository,
     phone: vip.ringling.recon.data.phone.PhoneCheckStore,
+    handled: vip.ringling.recon.data.HandledRepository,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -97,12 +98,12 @@ class RadarViewModel @Inject constructor(
 
     /** Each part starts empty, so a slow one doesn't hold up the others. */
     val status: StateFlow<HomeStatus> = combine(
-        known.source.map { it.profile().leaked.size }.flowOn(Dispatchers.Default).onStart { emit(0) },
+        combine(known.source, handled.twoStep) { s, c -> s.profile().leaked.size to s.twoStep(c).next.size }.flowOn(Dispatchers.Default).onStart { emit(0 to 0) },
         cleanup.view.map { it.toReview to it.due(System.currentTimeMillis()) }.onStart { emit(0 to 0) },
         watch.items.map { it.size }.onStart { emit(0) },
         watch.alerts.map { l -> l.count { !it.seen } }.onStart { emit(0) },
         phone.status.onStart { emit(null) },
-    ) { leaked, (review, due), watching, alerts, checked -> HomeStatus(leaked, review, due, watching, alerts, checked?.open) }
+    ) { (leaked, lock), (review, due), watching, alerts, checked -> HomeStatus(leaked, review, due, watching, alerts, checked?.open, lock) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), HomeStatus())
 
     /** How many modules are on, on its own, for the rail outside the radar. */

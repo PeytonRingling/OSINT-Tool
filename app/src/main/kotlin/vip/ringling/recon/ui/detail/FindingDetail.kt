@@ -1,6 +1,7 @@
 package vip.ringling.recon.ui.detail
 
 import vip.ringling.recon.domain.pinSeverity
+import vip.ringling.recon.domain.registryRecord
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,6 +96,7 @@ fun FindingDetail(
 ) {
     val sig = ReconTheme.signal
     val isBreach = finding.isBreachRecord()
+    val record = remember(finding) { finding.registryRecord() }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -115,7 +117,7 @@ fun FindingDetail(
         }
         item { Hero(finding, isBreach) }
         reveal?.let { item(key = "reveal") { it() } }
-        if (isBreach) breachSections(finding, actions, doneSteps) else if (finding.detail.isNotBlank() && !finding.detailRepeatsFacts()) item {
+        if (isBreach) breachSections(finding, actions, doneSteps) else if (record != null) item(key = "record") { RegistryRecordView(record) } else if (finding.detail.isNotBlank() && !finding.detailRepeatsFacts()) item {
             DetailText(finding.detail)
         }
         if (finding.pivots.isNotEmpty()) item { PivotsCard(finding.pivots, actions.onPivot) }
@@ -233,9 +235,9 @@ private fun DetailText(detail: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FactsCard(facts: List<vip.ringling.recon.domain.Fact>) {
+internal fun FactsCard(facts: List<vip.ringling.recon.domain.Fact>, title: String = "Details") {
     val sig = ReconTheme.signal
-    Section("Details", null) {
+    Section(title, null) {
         facts.forEachIndexed { i, f ->
             if (i > 0) Divider()
             Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {

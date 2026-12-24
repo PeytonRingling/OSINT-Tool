@@ -14,6 +14,8 @@ import kotlinx.coroutines.flow.map
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.ScanRecord
+import vip.ringling.recon.domain.TwoStep
+import vip.ringling.recon.domain.TwoStepChoice
 
 private val Context.handledStore by preferencesDataStore("recon_handled")
 
@@ -49,6 +51,17 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
     suspend fun setGuideStep(guide: String, index: Int, done: Boolean) = editSteps { s -> "${guideKey(guide)}:$index".let { if (done) s + it else s - it } }
 
     suspend fun resetGuide(guide: String) = editSteps { s -> s.filterNot { it.startsWith(guideKey(guide) + ":") }.toSet() }
+
+    /** Two-step sign-in, by service id. Kept with the ticked steps, as "<service hash>:<choice>", so it is in backups too. */
+    val twoStep: Flow<Map<String, TwoStepChoice>> = doneSteps.map { steps ->
+        TwoStep.services.mapNotNull { s -> val k = twoStepKey(s.id); TwoStepChoice.entries.firstOrNull { "$k:${it.ordinal}" in steps }?.let { s.id to it } }.toMap()
+    }
+
+    /** Null [choice] puts the service back on the to-do list. */
+    suspend fun setTwoStep(id: String, choice: TwoStepChoice?) = editSteps { s ->
+        val k = twoStepKey(id)
+        s.filterNot { it.startsWith("$k:") }.toSet() + listOfNotNull(choice?.let { "$k:${it.ordinal}" })
+    }
 
     private suspend fun editSteps(change: (Set<String>) -> Set<String>) {
         if (TemporarySession.active) return
@@ -111,6 +124,8 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
         fun keyOf(target: ScanInput, f: Finding): String = hash("${target.type}|${target.raw.trim().lowercase()}|${f.module}|${f.id}|${f.title}|${f.detail}")
 
         fun guideKey(guide: String): String = hash("guide|$guide")
+
+        private fun twoStepKey(id: String): String = hash("twostep|$id")
 
         /** Key without a target: only for review marks and marks saved by older versions. */
         fun keyOf(f: Finding): String = hash("${f.module}|${f.id}|${f.title}|${f.detail}")
