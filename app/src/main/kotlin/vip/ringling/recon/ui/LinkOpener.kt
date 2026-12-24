@@ -63,7 +63,22 @@ object LinkOpener {
         return "Couldn't open that link. It was copied instead."
     }
 
-    fun copy(context: Context, text: String) {
-        runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(sensitiveClip("Link", text)) }
+    /**
+     * Opens the user's mail app with a letter ready to send; the user adds the address and sends it. Returns what to say when it was copied
+     * instead (OPSEC mode, since a mail app doesn't use Recon's proxy), or null.
+     */
+    fun composeMail(context: Context, subject: String, body: String, opsec: Boolean = vip.ringling.recon.data.net.Opsec.on): String? {
+        if (opsec) { copy(context, "$subject\n\n$body", "Request"); return "OPSEC mode: the letter was copied. Your mail app doesn't go through Tor." }
+        val mail = Intent(Intent.ACTION_SENDTO, "mailto:?subject=${android.net.Uri.encode(subject)}&body=${android.net.Uri.encode(body)}".toUri())
+        // Recon answers mailto: links itself, so it is left out of the choice.
+        val pick = Intent.createChooser(mail, "Send with").putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(context, vip.ringling.recon.MainActivity::class.java)))
+        if (context.activity() == null) pick.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(pick) }.isSuccess) return null
+        copy(context, "$subject\n\n$body", "Request")
+        return "Couldn't open a mail app. The letter was copied instead."
+    }
+
+    fun copy(context: Context, text: String, label: String = "Link") {
+        runCatching { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(sensitiveClip(label, text)) }
     }
 }

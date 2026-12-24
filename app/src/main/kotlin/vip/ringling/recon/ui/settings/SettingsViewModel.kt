@@ -24,6 +24,7 @@ class SettingsViewModel @Inject constructor(
     private val updates: UpdateManager,
     database: vip.ringling.recon.data.db.HistoryDb,
     private val backup: vip.ringling.recon.data.BackupManager,
+    private val keyCheck: vip.ringling.recon.data.net.KeyCheck,
     private val route: vip.ringling.recon.data.net.RouteTester,
     private val controller: vip.ringling.recon.data.ScanController,
     private val guard: vip.ringling.recon.data.DataGuard,
@@ -41,6 +42,7 @@ class SettingsViewModel @Inject constructor(
     private fun showMessage(message: String) {
         android.widget.Toast.makeText(appContext, message, android.widget.Toast.LENGTH_LONG).show()
     }
+    suspend fun testKey(id: ApiKeyId) = keyCheck.test(id)
     suspend fun testRoute() = route.test()
     suspend fun encryptedBackup(passphrase: CharArray): vip.ringling.recon.data.BackupExport = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { try { backup.prepareEncrypted(passphrase) } finally { passphrase.fill(' ') } }
     suspend fun preview(text: String, pass: CharArray?) = try {

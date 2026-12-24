@@ -59,6 +59,7 @@ import vip.ringling.recon.domain.LeakedKind
 import vip.ringling.recon.domain.PublicKind
 import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.ui.signal.BracketPanel
+import vip.ringling.recon.ui.results.breachDate
 import vip.ringling.recon.ui.signal.HairPanel
 import vip.ringling.recon.ui.signal.SegmentedControl
 import vip.ringling.recon.ui.signal.SignalButton
@@ -206,7 +207,7 @@ private fun LeakedRow(k: LeakedKind, showTarget: Boolean, onOpen: (DataSpot) -> 
         if (open) Column(Modifier.padding(start = 34.dp, end = 14.dp, bottom = 10.dp)) {
             BreachAdvice.explain(k.name)?.let { Text(it, color = sig.text, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(bottom = 4.dp)) }
             (if (all) k.spots else k.spots.take(SHOWN)).forEach { s ->
-                SpotRow(s, listOfNotNull(s.date.takeIf { it.isNotEmpty() }, s.input.raw.takeIf { showTarget }).joinToString(" · "), onOpen)
+                SpotRow(s, listOfNotNull(s.date.takeIf { it.isNotEmpty() }?.let(::breachDate), s.input.raw.takeIf { showTarget }).joinToString(" · "), onOpen)
             }
             if (!all && k.spots.size > SHOWN) SignalButton("Show all ${k.spots.size}", { all = true }, Modifier.fillMaxWidth(), mono = true)
         }

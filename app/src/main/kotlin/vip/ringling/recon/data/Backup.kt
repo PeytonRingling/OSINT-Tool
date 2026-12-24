@@ -3,6 +3,7 @@ package vip.ringling.recon.data
 import androidx.room.withTransaction
 import vip.ringling.recon.data.db.HistoryDb
 import vip.ringling.recon.data.db.WatchEntity
+import vip.ringling.recon.data.db.WatchEventEntity
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.Finding
@@ -26,9 +27,13 @@ import vip.ringling.recon.data.db.SnapshotEntity
 @Serializable data class BWatch(
     val id: String, val raw: String, val type: String, val knownJson: String, val lastChecked: Long, val lastChange: Long,
 )
+@Serializable data class BAlert(val watchId: String, val raw: String, val type: String, val what: String, val items: String, val ts: Long, val seen: Boolean)
 @Serializable data class BackupFile(
     val format: String, val version: Int = 1, val createdAt: Long, val scans: List<BScan>, val snapshots: List<BSnap>, val cases: List<BCase>, val watch: List<String>,
     val watches: List<BWatch>? = null,
+    /** Added later. Older versions of the app skip both, so the file version stays the same. */
+    val alerts: List<BAlert> = emptyList(),
+    val progress: BProgress? = null,
 ) { companion object { const val FORMAT = "recon-backup" } }
 
 const val MAX_BACKUP_BYTES = 16 * 1024 * 1024
@@ -64,20 +69,27 @@ class RestorePlan internal constructor(
     val conflicts get() = matching.count
     val total get() = file.scans.size + file.snapshots.size + file.cases.size + watches.size
     val description get() = "${file.scans.size} scans, ${file.snapshots.size} log entries, ${file.cases.size} cases, ${watches.size} watches. " +
-        "${total - conflicts} new, $conflicts matching IDs. Merge updates matching scans and case details, combines notes and targets, and keeps newer watch checks."
+        "${total - conflicts} new, $conflicts matching IDs. Merge updates matching scans and case details, combines notes and targets, and keeps newer watch checks." +
+        progress?.let { "\n\nAlso adds $it. Marks you made on this phone stay." }.orEmpty()
+
+    private val progress: String? get() = listOfNotNull(
+        file.progress?.size?.takeIf { it > 0 }?.let { if (it == 1) "1 done or clean-up mark" else "$it done and clean-up marks" },
+        file.alerts.size.takeIf { it > 0 }?.let { if (it == 1) "1 watchlist alert" else "$it watchlist alerts" },
+    ).takeIf { it.isNotEmpty() }?.joinToString(" and ")
 }
 
-data class ImportSummary(val scans: Int, val cases: Int, val watch: Int, val schedulingFailed: Boolean = false)
+data class ImportSummary(val scans: Int, val cases: Int, val watch: Int, val schedulingFailed: Boolean = false, /** The records are in, but the done and clean-up marks could not be saved. */ val marksFailed: Boolean = false)
 class BackupExport(val contents: String, val skipped: Int)
 
 /**
  * Local backup so a reinstall doesn't lose scans, cases and the watchlist. The file is written where the user chooses (system file picker).
- * It NEVER contains API keys, tokens or settings, and registry findings are not in it because they are never stored in the first place.
+ * It also carries what was marked done or decided in Clean up ([ProgressStore]).
+ * It NEVER contains API keys, tokens, settings or which addresses are the user's own, and registry findings are not in it because they are never stored in the first place.
  * Exports are always passphrase-encrypted ([BackupCrypto]); import also reads older plaintext backups. Import merges (same ids are
  * overwritten, nothing is deleted).
  */
 @Singleton
-class BackupManager @Inject constructor(private val db: HistoryDb) {
+class BackupManager @Inject constructor(private val db: HistoryDb, private val progress: ProgressStore? = null) {
     private val scans = db.scans()
     private val snapshots = db.snapshots()
     private val caseDao = db.caseFiles()
@@ -87,6 +99,7 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
     private class ExportRows(
         val scans: List<ScanEntity>, val snapshots: List<SnapshotEntity>, val cases: List<CaseFileEntity>,
         val targets: List<CaseTargetEntity>, val notes: List<CaseNoteEntity>, val watches: List<WatchEntity>,
+        val alerts: List<WatchEventEntity>,
     )
 
     internal suspend fun prepareExport(now: Long = System.currentTimeMillis()): BackupExport {
@@ -98,9 +111,9 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
             skipped++
             null
         }
-        // Copy all six tables at one point in time. Validate and encrypt after releasing Room.
+        // Copy all the tables at one point in time. Validate and encrypt after releasing Room.
         val rows = db.withTransaction {
-            ExportRows(scans.scanRows(), snapshots.snapshot(), caseDao.caseRows(), caseDao.targetRows(), caseDao.noteRows(), watch.snapshot())
+            ExportRows(scans.scanRows(), snapshots.snapshot(), caseDao.caseRows(), caseDao.targetRows(), caseDao.noteRows(), watch.snapshot(), watch.eventRows())
         }
         val targets = rows.targets.groupBy { it.caseId }
         val notes = rows.notes.groupBy { it.caseId }
@@ -123,6 +136,8 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
             watches = rows.watches.mapNotNull {
                 valid(BWatch(it.id, it.raw, it.type, it.knownJson, it.lastChecked, it.lastChange), ::checkWatch)
             },
+            alerts = rows.alerts.mapNotNull { valid(BAlert(it.watchId, it.raw, it.type, it.what, it.items, it.ts, it.seen), ::checkAlert) },
+            progress = progress?.read(),
         )
         return BackupExport(json.encodeToString(BackupFile.serializer(), b), skipped)
     }
@@ -181,7 +196,7 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
     }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
 
     suspend fun restore(plan: RestorePlan, merge: Boolean, scheduleWatches: () -> Unit = {}): Result<ImportSummary> = runCatching {
-        val (summary, hasWatches) = db.withTransaction {
+        val (rows, hasWatches) = db.withTransaction {
             val current = matching(plan.file, plan.watches)
             if (current != plan.matching) throw ReviewChanged(RestorePlan(plan.file, plan.watches, current, refreshed = true))
             val ids = listOf(current.scans.map { it.id }.toSet(), current.snapshots.map { it.id }.toSet(),
@@ -207,8 +222,18 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
                 val existing = local[row.id]
                 if (existing == null || (b.version == 2 && existing.lastChecked <= row.lastChecked)) watch.upsert(row)
             }
-            ImportSummary(b.scans.size, b.cases.size, watches.size) to watch.snapshot().isNotEmpty()
+            // An alert belongs to its watch, so one whose watch isn't here is left out.
+            val watched = watch.snapshot().map { it.id }.toSet()
+            val have = watch.eventRows().map { Triple(it.watchId, it.ts, it.what) }.toMutableSet()
+            b.alerts.filter { it.watchId in watched && have.add(Triple(it.watchId, it.ts, it.what)) }.forEach {
+                watch.addEvent(WatchEventEntity(watchId = it.watchId, raw = it.raw, type = it.type, what = it.what, items = it.items, ts = it.ts, seen = it.seen))
+            }
+            watch.trimEvents()
+            ImportSummary(b.scans.size, b.cases.size, watches.size) to watched.isNotEmpty()
         }
+        val summary = plan.file.progress?.let { saved ->
+            try { progress?.restore(saved.clean(), merge); rows } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled } catch (_: Exception) { rows.copy(marksFailed = true) }
+        } ?: rows
         // WorkManager runs outside Room. A scheduling error cannot roll back the committed data.
         if (!hasWatches) summary else try {
             scheduleWatches()
@@ -254,6 +279,11 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         json.decodeFromString<List<String>?>(w.knownJson)
     }
 
+    private fun checkAlert(a: BAlert) {
+        require(a.watchId.isNotBlank() && a.raw.isNotBlank() && a.what.isNotBlank() && a.ts >= 0)
+        require(supported.any { it.name == a.type })
+    }
+
     private fun validate(b: BackupFile): List<WatchEntity> {
         require(b.version in 1..2) { "Unsupported Recon backup version" }
         require(b.createdAt >= 0)
@@ -266,6 +296,7 @@ class BackupManager @Inject constructor(private val db: HistoryDb) {
         b.scans.forEach(::checkScan)
         b.snapshots.forEach(::checkSnapshot)
         b.cases.forEach(::checkCase)
+        b.alerts.forEach(::checkAlert)
         val rows = if (b.version == 1) {
             require(b.watches == null)
             // V1 only stored text. Do not replace a local type or baseline with this guess.

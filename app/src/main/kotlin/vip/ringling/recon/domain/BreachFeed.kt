@@ -21,7 +21,22 @@ data class BreachFeed(
     val latest: List<FeedRow>,
     /** E-mails last scanned before the newest breach was published, so their results can't include it. */
     val stale: List<String>,
-)
+    /** The whole list, newest first, for searching. */
+    val all: List<FeedRow> = latest,
+) {
+    /** Every listed breach whose name, address or kind of leaked data contains all words of [query]. */
+    fun search(query: String): List<FeedRow> {
+        val words = query.trim().lowercase().split(Regex("\\s+")).filter { it.isNotEmpty() }
+        if (words.isEmpty()) return emptyList()
+        return all.filter { r ->
+            val text = (listOf(r.breach.title, r.breach.name, r.breach.domain) + r.breach.finding.tags).joinToString("\n").lowercase()
+            words.all { it in text }
+        }
+    }
+
+    /** Breaches published after [since] at a service where a saved scan found an account. */
+    fun newSince(since: Long): List<FeedRow> = yours.filter { it.breach.addedMillis > since }
+}
 
 /** Compares the public breach list with what saved scans found. Pure: the list is downloaded whole and nothing about the user is sent. */
 object BreachFeedBuilder {
@@ -56,6 +71,7 @@ object BreachFeedBuilder {
         return BreachFeed(
             yours = rows.filter { it.matches.isNotEmpty() }, latest = rows.take(LATEST),
             stale = latestScans.filter { it.input.type == InputType.EMAIL && it.timestampMillis < newest }.map { it.input.raw },
+            all = rows,
         )
     }
 

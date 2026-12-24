@@ -1,8 +1,14 @@
 package vip.ringling.recon.domain
 
-enum class AccountChoice { KEEP, CLOSED }
+/** ASKED: a deletion request was sent, and the company has yet to act on it. */
+enum class AccountChoice { KEEP, CLOSED, ASKED }
 
-data class AccountMark(val choice: AccountChoice, val atMillis: Long)
+private const val DAY = 86_400_000L
+
+data class AccountMark(val choice: AccountChoice, val atMillis: Long) {
+    /** A company gets a month to answer. */
+    fun due(now: Long): Boolean = choice == AccountChoice.ASKED && now - atMillis > 30 * DAY
+}
 
 /** Where to close an account: the service's own help page. */
 data class CloseGuide(val url: String, val note: String? = null)
@@ -12,13 +18,17 @@ data class FoundAccount(
     val target: ScanInput, val site: String, val profileUrl: String?, val guide: CloseGuide?, val mark: AccountMark?,
     /** Marked closed, but a scan made after that still found it. */
     val stillShowing: Boolean = false,
-    /** Marked closed, and the latest scan no longer lists it. */
+    /** Marked closed or asked for, and the latest scan no longer lists it. */
     val gone: Boolean = false,
-)
+) {
+    val isWaiting: Boolean get() = mark?.choice == AccountChoice.ASKED && !gone
+}
 
 data class AccountGroup(val target: ScanInput, val accounts: List<FoundAccount>) {
     val toReview: List<FoundAccount> get() = accounts.filter { it.mark == null }
-    val decided: List<FoundAccount> get() = accounts.filter { it.mark != null }
+    /** Asked to be deleted, and still found. */
+    val waiting: List<FoundAccount> get() = accounts.filter { it.isWaiting }
+    val decided: List<FoundAccount> get() = accounts.filter { it.mark != null && !it.isWaiting }
 }
 
 /** Lists the accounts saved scans found, so old ones can be closed. Pure: it reads what is stored and contacts nobody. */
@@ -39,7 +49,7 @@ object AccountCleanup {
                         if (!seen.add(f.title)) return@forEach
                         val m = mark(target, f.title); val closed = m?.choice == AccountChoice.CLOSED
                         if (i == 0) found += FoundAccount(target, f.title, f.url, CloseGuides.find(f.title, f.url), m, stillShowing = closed && r.timestampMillis > m!!.atMillis)
-                        else if (closed) found += FoundAccount(target, f.title, f.url, null, m, gone = true)
+                        else if (closed || m?.choice == AccountChoice.ASKED) found += FoundAccount(target, f.title, f.url, null, m, gone = true)
                     }
                 }
                 AccountGroup(target, found.sortedWith(compareBy({ it.guide == null }, { it.site.lowercase() }))).takeIf { found.isNotEmpty() }
@@ -94,16 +104,16 @@ enum class BrokerState { REQUESTED, REMOVED }
 
 data class BrokerMark(val state: BrokerState, val atMillis: Long) {
     /** Requests take weeks, and removed listings come back, so both are worth another look after a while. */
-    fun due(now: Long): Boolean = now - atMillis > (if (state == BrokerState.REQUESTED) 30 else 90) * 86_400_000L
+    fun due(now: Long): Boolean = now - atMillis > (if (state == BrokerState.REQUESTED) 30 else 90) * DAY
 }
 
 /** A people-search company and its own opt-out page. Recon opens the page and never fills in or sends anything. */
-data class Broker(val id: String, val name: String, val url: String, val note: String)
+data class Broker(val id: String, val name: String, val url: String, val note: String, /** A government service has no listing to ask about. */ val letter: Boolean = true)
 
 object Brokers {
     /** Collected in December 2026 from published opt-out guides. The companies move these pages now and then. */
     val all = listOf(
-        Broker("drop", "California DROP", "https://privacy.ca.gov/drop/", "California residents only. One request goes to every data broker registered in the state."),
+        Broker("drop", "California DROP", "https://privacy.ca.gov/drop/", "California residents only. One request goes to every data broker registered in the state.", letter = false),
         Broker("peopleconnect", "PeopleConnect", "https://suppression.peopleconnect.us/", "Covers Intelius, TruthFinder, Instant Checkmate and US Search."),
         Broker("spokeo", "Spokeo", "https://www.spokeo.com/optout", "Paste the link to your listing, then confirm by e-mail."),
         Broker("whitepages", "Whitepages", "https://www.whitepages.com/suppression-requests", "May ask to verify you by phone."),

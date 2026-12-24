@@ -39,8 +39,8 @@ data class ReleaseInfo(
 class UpdateException(message: String) : Exception(message)
 
 /**
- * Finds and downloads new builds from the rolling GitHub pre-release. The repo is private, so every call carries
- * the user's fine-grained read-only token. The token is only ever sent to api.github.com (OkHttp drops the
+ * Finds and downloads new builds from the rolling GitHub pre-release. The repo is public, so a token is
+ * optional and only raises GitHub's rate limit. The token is only ever sent to api.github.com (OkHttp drops the
  * Authorization header when GitHub redirects the asset download to its storage host).
  */
 class UpdateRepository @Inject constructor(private val http: Http, private val endpoints: Endpoints) {
@@ -57,8 +57,8 @@ class UpdateRepository @Inject constructor(private val http: Http, private val e
                 401 -> throw UpdateException("GitHub rejected the token. Check it in System → Sources.")
                 403, 429 -> throw UpdateException("GitHub refused or rate-limited the request (HTTP ${r.code}). Try again later.")
                 404 -> throw UpdateException(
-                    if (token == null) "No release visible. If the repo is private, add a GitHub token (Contents: read) in System → Sources."
-                    else "No 'latest' release found, or the token can't see this repo. It needs Contents: read on ${endpoints.updateRepo}.",
+                    if (token == null) "GitHub has no release to offer right now. Try again later."
+                    else "No release found with the saved GitHub token. Remove it in System → Sources, or give it access to ${endpoints.updateRepo}.",
                 )
                 else -> throw HttpException(r.code, "GitHub returned HTTP ${r.code}")
             }

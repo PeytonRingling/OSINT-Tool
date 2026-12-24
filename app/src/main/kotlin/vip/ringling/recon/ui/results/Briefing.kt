@@ -1,7 +1,16 @@
 package vip.ringling.recon.ui.results
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -15,16 +24,31 @@ import vip.ringling.recon.ui.signal.HairPanel
 import vip.ringling.recon.ui.signal.SignalLabel
 import vip.ringling.recon.ui.theme.ReconTheme
 
-/** Plain-English summary card at the top of the exposure screen. */
+/**
+ * What the scan means, in words. It leaves out what the screen already shows as numbers: the counts sit above it and the map below.
+ * [onFirstStep] opens what the first step is about.
+ */
 @Composable
-fun BriefingCard(b: Briefing, modifier: Modifier = Modifier) {
+fun BriefingCard(b: Briefing, modifier: Modifier = Modifier, onFirstStep: (() -> Unit)? = null) {
     val sig = ReconTheme.signal
+    val lead = b.points.firstOrNull() ?: b.headline
     HairPanel(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            SignalLabel("Briefing")
-            Text(b.headline, color = sig.text, style = MaterialTheme.typography.titleSmall)
-            b.points.forEach { Text("· $it", color = sig.muted, style = MaterialTheme.typography.bodySmall) }
-            b.firstStep?.let { Text("Start with: $it", color = sig.signal, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp)) }
+        Column {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                SignalLabel("Briefing")
+                Text(lead, color = sig.text, style = MaterialTheme.typography.titleSmall)
+                b.points.drop(1).forEach { Text(it, color = sig.muted, style = MaterialTheme.typography.bodySmall) }
+            }
+            b.firstStep?.let { step ->
+                Box(Modifier.fillMaxWidth().height(1.dp).background(sig.hairline))
+                Row(
+                    Modifier.fillMaxWidth().let { m -> if (onFirstStep != null) m.clickable(onClickLabel = "Show the findings", onClick = onFirstStep) else m }.heightIn(min = 52.dp).padding(start = 14.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("Start with: $step", Modifier.weight(1f), color = sig.signal, style = MaterialTheme.typography.bodySmall)
+                    if (onFirstStep != null) Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.signal)
+                }
+            }
         }
     }
 }

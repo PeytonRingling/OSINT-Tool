@@ -106,6 +106,7 @@ fun RadarScreen(
     /** Null while the saved scans are still being read. */
     standing: Standing? = null,
     toCleanUp: Int = 0,
+    cleanupDue: Int = 0,
     leakedKinds: Int = 0,
 ) {
     val sig = ReconTheme.signal
@@ -124,7 +125,7 @@ fun RadarScreen(
                     TargetDock(state, actions)
                     standing?.let { StandingCard(it, actions.onPlan) }
                     ActionButtons(actions)
-                    Tiles(leakedKinds, toCleanUp, actions)
+                    Tiles(leakedKinds, toCleanUp, cleanupDue, actions)
                     SignalLabel("Recent targets", Modifier.padding(top = 6.dp, start = 2.dp))
                     state.targets.take(8).forEach { RecentRow(it, actions.onTarget) }
                 }
@@ -146,7 +147,7 @@ fun RadarScreen(
                     Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         standing?.let { StandingCard(it, actions.onPlan) }
                         ActionButtons(actions)
-                        Tiles(leakedKinds, toCleanUp, actions)
+                        Tiles(leakedKinds, toCleanUp, cleanupDue, actions)
                     }
                 }
                 }
@@ -271,10 +272,10 @@ private fun StandingCard(standing: Standing, onPlan: () -> Unit) {
 
 /** The two pages built from every saved scan. */
 @Composable
-private fun Tiles(leaked: Int, toCleanUp: Int, actions: RadarActions) {
+private fun Tiles(leaked: Int, toCleanUp: Int, due: Int, actions: RadarActions) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Tile(Icons.Outlined.Visibility, "What\u2019s out there", when (leaked) { 0 -> "Leaked details"; 1 -> "1 kind leaked"; else -> "$leaked kinds leaked" }, actions.onKnown, Modifier.weight(1f))
-        Tile(Icons.Outlined.CleaningServices, "Clean up", when (toCleanUp) { 0 -> "Old accounts"; 1 -> "1 to review"; else -> "$toCleanUp to review" }, actions.onCleanup, Modifier.weight(1f))
+        Tile(Icons.Outlined.CleaningServices, "Clean up", if (due > 0) "$due to check again" else when (toCleanUp) { 0 -> "Old accounts"; 1 -> "1 to review"; else -> "$toCleanUp to review" }, actions.onCleanup, Modifier.weight(1f))
     }
 }
 

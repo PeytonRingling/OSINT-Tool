@@ -43,6 +43,8 @@ class IncomingTextTest {
     }
 
     @Test fun aTappedAlertOnlyOpensTheWatchlist() {
+        assertEquals(vip.ringling.recon.domain.Incoming.Breaches, vip.ringling.recon.domain.IncomingText.route(vip.ringling.recon.domain.IncomingText.ACTION_BREACHES, null, "a@b.com", null, null))
+        assertEquals(vip.ringling.recon.domain.Incoming.Cleanup, vip.ringling.recon.domain.IncomingText.route(vip.ringling.recon.domain.IncomingText.ACTION_CLEANUP, null, "a@b.com", null, null))
         assertEquals(vip.ringling.recon.domain.Incoming.Watchlist, vip.ringling.recon.domain.IncomingText.route(vip.ringling.recon.domain.IncomingText.ACTION_WATCHLIST, null, "a@b.com", null, null))
     }
 }

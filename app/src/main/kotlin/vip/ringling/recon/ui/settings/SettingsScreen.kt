@@ -57,6 +57,8 @@ import vip.ringling.recon.ui.signal.Led
 import vip.ringling.recon.ui.signal.LedSwitch
 import vip.ringling.recon.ui.signal.PageHeader
 import vip.ringling.recon.ui.signal.SegmentedControl
+import vip.ringling.recon.data.net.KeyCheck
+import vip.ringling.recon.data.net.KeyStatus
 import vip.ringling.recon.ui.signal.SignalButton
 import vip.ringling.recon.ui.signal.SignalLabel
 import vip.ringling.recon.ui.signal.StatusTag
@@ -105,6 +107,8 @@ data class SettingsActions(
     val onTemporary: (Boolean) -> Unit = {},
     val onRedaction: (Boolean) -> Unit = {},
     val onSites: () -> Unit = {},
+    val onOpenLink: (String) -> Unit = {},
+    val onTestKey: suspend (ApiKeyId) -> KeyStatus = { KeyStatus.Unknown("not available") },
     val onTestRoute: suspend () -> vip.ringling.recon.data.net.RouteResult = { vip.ringling.recon.data.net.RouteResult.Failed("not available") },
 )
 
@@ -370,12 +374,12 @@ private fun KeysSection(state: SettingsUiState, a: SettingsActions, initiallyExp
                     Led(set, tone = Tone.SAFE)
                     Column(Modifier.weight(1f)) {
                         Text(id.label, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        Text(id.hint.substringBefore(". ").substringBefore(": ").removeSuffix("."), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(keySummary(id), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                         state.quota[id]?.takeIf { set }?.let { Text(it, color = if ("near the free limit" in it || "rate-limited" in it) sig.alertText else sig.muted, style = MaterialTheme.typography.bodySmall) }
                     }
                     StatusTag(if (set) "Saved" else "Not set", if (set) Tone.SAFE else Tone.MUTED)
                 }
-                if (open == id) KeyEditor(id, state.keys[id].orEmpty()) { a.onKeyChange(id, it) }
+                if (open == id) KeyEditor(id, state.keys[id].orEmpty(), a)
             }
         }
         Divider()
@@ -386,20 +390,23 @@ private fun KeysSection(state: SettingsUiState, a: SettingsActions, initiallyExp
     }
 }
 
+private fun keySummary(id: ApiKeyId) = id.hint.substringBefore(". ").substringBefore(": ").removeSuffix(".")
+
 @Composable
-private fun KeyEditor(id: ApiKeyId, value: String, onChange: (String) -> Unit) {
+private fun KeyEditor(id: ApiKeyId, value: String, a: SettingsActions) {
     val sig = ReconTheme.signal
     var reveal by remember { mutableStateOf(false) }
     // Typed text is kept in memory and stored once typing pauses, or on leaving: encrypting and saving on every keystroke lagged and could drop characters.
     var text by remember { mutableStateOf(value) }
     var saved by remember { mutableStateOf(value) }
-    val save by androidx.compose.runtime.rememberUpdatedState(onChange)
+    val save by androidx.compose.runtime.rememberUpdatedState<(String) -> Unit> { a.onKeyChange(id, it) }
     fun commit() { if (text != saved) { saved = text; save(text) } }
     androidx.compose.runtime.LaunchedEffect(value) { if (value != saved) { saved = value; text = value } }
     androidx.compose.runtime.LaunchedEffect(text) { kotlinx.coroutines.delay(500); commit() }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { commit() } }
     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(id.hint, color = sig.muted, style = MaterialTheme.typography.bodySmall)
+        // The row above already shows the first sentence.
+        if (id.hint.removeSuffix(".") != keySummary(id)) Text(id.hint, color = sig.muted, style = MaterialTheme.typography.bodySmall)
         Row(
             Modifier.fillMaxWidth().heightIn(min = 52.dp).background(sig.panel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(start = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -416,7 +423,27 @@ private fun KeyEditor(id: ApiKeyId, value: String, onChange: (String) -> Unit) {
             }
             IconButton(onClick = { reveal = !reveal }, Modifier.size(48.dp)) { Icon(if (reveal) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility, if (reveal) "Hide key" else "Reveal key", tint = sig.muted) }
         }
+        KeyTestRow(id, text, ::commit, a)
     }
+}
+
+/** "Test key" asks the service whether the saved key is good; without a key, the way to get one. */
+@Composable
+private fun KeyTestRow(id: ApiKeyId, text: String, commit: () -> Unit, a: SettingsActions) {
+    val sig = ReconTheme.signal
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    // An answer is about the key it was given for, so editing the key drops it.
+    var status by remember(text) { mutableStateOf<KeyStatus?>(null) }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (KeyCheck.canTest(id) && text.isNotBlank()) SignalButton(if (busy) "Testing…" else "Test key", {
+            commit(); busy = true
+            scope.launch { try { status = a.onTestKey(id) } finally { busy = false } }
+        }, Modifier.weight(1f), filled = true, enabled = !busy)
+        SignalButton(if (text.isBlank()) "Get a key" else "Open service", { a.onOpenLink(id.page) }, Modifier.weight(1f))
+    }
+    status?.let { Text(KeyCheck.describe(it), color = when (it) { is KeyStatus.Works -> sig.safeText; is KeyStatus.Rejected -> sig.alertText; is KeyStatus.Unknown -> sig.muted }, style = MaterialTheme.typography.bodySmall) }
+    if (!KeyCheck.canTest(id) && text.isNotBlank()) Text("Testing this key would use up a lookup, so Recon doesn't. A scan shows whether it works.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
 }
 
 @Composable
@@ -501,7 +528,7 @@ private fun BackupSection(state: SettingsUiState, a: SettingsActions) {
             Column {
                 Text(if (state.settings.lastBackup == 0L) "No complete backup yet" else "Last backup ${date(state.settings.lastBackup)}", color = sig.text, style = MaterialTheme.typography.titleSmall)
                 if (state.settings.lastPartialBackup > 0L) Text("Last partial backup ${date(state.settings.lastPartialBackup)}", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-                Text("Scans, cases and watchlist, encrypted with a passphrase you choose. Never keys or settings.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                Text("Scans, cases, watchlist and what you marked done, encrypted with a passphrase you choose. Never keys or settings.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 val session by vip.ringling.recon.data.TemporarySession.database.collectAsStateWithLifecycle()

@@ -11,11 +11,17 @@ sealed interface Incoming {
     data object ClipboardOnFocus : Incoming
     /** Open the watchlist (a tapped alert). */
     data object Watchlist : Incoming
+    /** Open Clean up (a tapped reminder). */
+    data object Cleanup : Incoming
+    /** Open the breach feed (a tapped alert). */
+    data object Breaches : Incoming
 }
 
 object IncomingText {
     const val ACTION_SCAN_CLIPBOARD = "vip.ringling.recon.SCAN_CLIPBOARD"
     const val ACTION_WATCHLIST = "vip.ringling.recon.WATCHLIST"
+    const val ACTION_CLEANUP = "vip.ringling.recon.CLEANUP"
+    const val ACTION_BREACHES = "vip.ringling.recon.BREACHES"
 
     /** Maps an intent's parts to what to do; null = ignore. Any app can send these (the activity is exported), so none of them searches. */
     fun route(action: String?, mimeType: String?, text: String?, scheme: String?, schemeSpecificPart: String?): Incoming? {
@@ -25,6 +31,8 @@ object IncomingText {
             "android.intent.action.VIEW", "android.intent.action.SENDTO", "android.intent.action.DIAL" -> fromUri(scheme, schemeSpecificPart)
             ACTION_SCAN_CLIPBOARD -> return Incoming.ClipboardOnFocus
             ACTION_WATCHLIST -> return Incoming.Watchlist
+            ACTION_CLEANUP -> return Incoming.Cleanup
+            ACTION_BREACHES -> return Incoming.Breaches
             else -> null
         } ?: return null
         return if (action != "android.intent.action.VIEW" && isLink(query)) Incoming.Link(query) else Incoming.Prefill(query)

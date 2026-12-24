@@ -123,9 +123,9 @@ fun ReconApp() {
     // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
-    // A tapped watch alert.
-    val openWatchlist by main.openWatchlist.collectAsStateWithLifecycle()
-    LaunchedEffect(openWatchlist) { if (openWatchlist) { main.consumeWatchlist(); nav.openWatchlist() } }
+    // A tapped notification.
+    val openPage by main.openPage.collectAsStateWithLifecycle()
+    LaunchedEffect(openPage) { openPage?.let { main.consumePage(); nav.navigate(it) { launchSingleTop = true } } }
     val actions = rememberReconActions(snackbar, redact = preferences.redactReports, onBackupSaved = main::backupSaved, onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onRunPaid = main::runPaid)
     val updateState by main.update.collectAsStateWithLifecycle()
     LaunchedEffect(Unit) { main.checkForUpdateQuietly() }
@@ -212,6 +212,7 @@ fun ReconApp() {
                                 onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") { launchSingleTop = true } },
                                 onDelete = { vm.deleteTarget(it) }, onClearAll = vm::clearAll, onUndoClear = vm::undoClear,
                                 onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onHistory = { t -> nav.openHistory(vip.ringling.recon.domain.ScanInput(t.value, t.type)) },
+                                onQuery = vm::search, onFinding = { h -> nav.navigate("finding/${android.net.Uri.encode(h.finding.id)}?record=${android.net.Uri.encode(h.recordId)}") { launchSingleTop = true } },
                                 onRescanAll = { rescan(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
                             ),
                             contentPadding = pad,
@@ -284,7 +285,8 @@ fun ReconApp() {
                                 work("Restoring backup…") {
                                     val summary = vm.restore(preview, merge).getOrThrow()
                                     scope.launch { snackbar.showSnackbar("Imported ${summary.scans} scans, ${summary.cases} cases, ${summary.watch} watches." +
-                                        if (summary.schedulingFailed) " Watch scheduling failed. Retry the import." else "") }
+                                        (if (summary.schedulingFailed) " Watch scheduling failed. Retry the import." else "") +
+                                        (if (summary.marksFailed) " Your done marks could not be saved. Retry the import." else "")) }
                                 }
                             }
                             vip.ringling.recon.ui.signal.SignalAlert(
@@ -301,7 +303,7 @@ fun ReconApp() {
                             )
                         }
                         if (exportPass) vip.ringling.recon.ui.settings.PassphraseDialog(
-                            "Encrypt backup", "Scans, cases, notes and the watchlist are encrypted with this passphrase. You'll need it to restore.", confirm = true,
+                            "Encrypt backup", "Scans, cases, notes, the watchlist and what you marked done are encrypted with this passphrase. You'll need it to restore.", confirm = true,
                             onDismiss = { exportPass = false },
                         ) { pass ->
                             exportPass = false
@@ -341,7 +343,8 @@ fun ReconApp() {
                             SettingsActions(vm::setTheme, vm::setDynamic, vm::setHaptics, vm::setKey, vm::clearHistory, vm::checkUpdate, vm::installUpdate, vm::dismissUpdateError, vm::setProxyMode, vm::setProxyHost, vm::setProxyPort, vm::setAppLock,
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onReminders = vm::setReminders, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
+                                onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onReminders = vm::setReminders, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") },
+                                onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } }, onTestKey = vm::testKey),
                             openPart = systemPart, onOpened = { systemPart = null }, contentPadding = pad,
                         )
                     }
@@ -381,11 +384,14 @@ fun ReconApp() {
                     }
                     composable("cleanup") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
-                        vip.ringling.recon.ui.cleanup.CleanupRoute(pad, onBack = { nav.back() }, onOpen = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
+                        vip.ringling.recon.ui.cleanup.CleanupRoute(
+                            pad, onBack = { nav.back() }, onOpen = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } },
+                            onMessage = { scope.launch { snackbar.showSnackbar(it) } }, askNotifications = vip.ringling.recon.ui.cases.rememberNotificationRequest(),
+                        )
                     }
                     composable("breaches") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
-                        vip.ringling.recon.ui.breaches.BreachFeedRoute(pad, onBack = { nav.back() }, onRescan = ::rescan, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
+                        vip.ringling.recon.ui.breaches.BreachFeedRoute(pad, onBack = { nav.back() }, onRescan = ::rescan, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } }, askNotifications = vip.ringling.recon.ui.cases.rememberNotificationRequest())
                     }
                     composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.back() }) }
                     composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.back() }) }
@@ -479,6 +485,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     val st by vm.state.collectAsStateWithLifecycle()
     val standing by vm.standing.collectAsStateWithLifecycle()
     val toCleanUp by vm.toCleanUp.collectAsStateWithLifecycle()
+    val cleanupDue by vm.cleanupDue.collectAsStateWithLifecycle()
     val leakedKinds by vm.leakedKinds.collectAsStateWithLifecycle()
     val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
@@ -497,7 +504,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
             onStorageDetails = onStorage,
         ),
         contentPadding = pad, wide = expanded,
-        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp, leakedKinds = leakedKinds,
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp, cleanupDue = cleanupDue, leakedKinds = leakedKinds,
     )
 }
 

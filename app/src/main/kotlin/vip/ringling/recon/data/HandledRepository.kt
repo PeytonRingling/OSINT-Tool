@@ -45,6 +45,14 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
         }
     }
 
+    /** Marks and ticked steps as stored, for a backup. */
+    internal suspend fun saved(): Pair<Set<String>, Set<String>> = context.handledStore.data.first().let { it[key].orEmpty() to it[stepsKey].orEmpty() }
+
+    internal suspend fun restore(marks: Set<String>, steps: Set<String>) {
+        if (TemporarySession.active || (marks.isEmpty() && steps.isEmpty())) return
+        context.handledStore.edit { p -> p[key] = p[key].orEmpty() + marks; p[stepsKey] = p[stepsKey].orEmpty() + steps }
+    }
+
     suspend fun clear() { context.handledStore.edit { it.clear() } }
 
     suspend fun set(target: ScanInput, f: Finding, on: Boolean) = setAll(listOf(target to f), on)

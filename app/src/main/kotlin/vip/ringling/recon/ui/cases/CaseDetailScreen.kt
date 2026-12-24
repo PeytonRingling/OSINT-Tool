@@ -112,11 +112,18 @@ fun CaseDetailScreen(
             CaseTab.PIVOTS -> {
                 if (c.pivots.isEmpty()) item { Empty("No suggestions yet. Scan the targets in this case; leads found in their results appear here.") }
                 else item {
+                    Row(Modifier.fillMaxWidth().padding(start = 2.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Leads the results of these targets point to.", Modifier.weight(1f), color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                        if (c.pivots.size > 1) SignalButton("Scan all", actions.onExpand, mono = true)
+                    }
+                }
+                if (c.pivots.isNotEmpty()) item {
                     HairPanel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
                             c.pivots.forEachIndexed { i, p ->
                                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
                                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    vip.ringling.recon.domain.InputDetector.detect(p.query)?.let { Icon(it.icon(), it.label, tint = sig.muted, modifier = Modifier.size(20.dp)) }
                                     Column(Modifier.weight(1f)) {
                                         Text(p.title, color = sig.text, style = MaterialTheme.typography.titleSmall)
                                         Text(p.reason, color = sig.muted, style = MaterialTheme.typography.bodySmall)

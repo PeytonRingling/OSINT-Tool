@@ -48,7 +48,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.concurrent.TimeUnit
+import vip.ringling.recon.domain.LogHit
 import vip.ringling.recon.domain.LogMath
+import vip.ringling.recon.domain.Severity
+import vip.ringling.recon.domain.scorable
 import vip.ringling.recon.domain.LogTarget
 import vip.ringling.recon.domain.ScanSnapshot
 import vip.ringling.recon.ui.components.icon
@@ -74,6 +77,8 @@ data class LogActions(
     val onUndoClear: () -> Unit = {},
     val onPlan: () -> Unit = {},
     val onHistory: (LogTarget) -> Unit = {},
+    val onQuery: (String) -> Unit = {},
+    val onFinding: (LogHit) -> Unit = {},
 )
 
 fun ago(ts: Long, now: Long): String {
@@ -84,11 +89,14 @@ fun ago(ts: Long, now: Long): String {
 private fun toneOf(risk: Int) = when (LogMath.riskTone(risk)) { 2 -> Tone.ALERT; 1 -> Tone.INFO; else -> Tone.SAFE }
 
 @Composable
-fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), startQuery: String = "") {
     val sig = ReconTheme.signal
     var confirmClear by remember { mutableStateOf(false) }
-    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(startQuery) }
     val q = query.trim().lowercase()
+    androidx.compose.runtime.LaunchedEffect(q) { actions.onQuery(q) }
+    // Matches for what was typed before are not matches for this.
+    val hits = state.hits.takeIf { it.query == q && q.isNotEmpty() }
     val targets = if (q.isEmpty()) state.targets else state.targets.filter { q in it.value.lowercase() }
     val scans = if (q.isEmpty()) state.scans else state.scans.filter { q in it.value.lowercase() }
     var pendingDelete by remember { mutableStateOf<LogTarget?>(null) }
@@ -121,7 +129,7 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
                 }
             }
             state.checkup?.takeIf { it.fixes.isNotEmpty() && q.isEmpty() }?.let { c -> item(key = "checkup") { PlanLink(c, actions.onPlan) } }
-            if (state.scanCount > 4) item { vip.ringling.recon.ui.signal.SignalTextField(query, { query = it }, "Search the log", description = "Search the log") }
+            if (state.scanCount > 1 || query.isNotEmpty()) item(key = "search") { vip.ringling.recon.ui.signal.SignalTextField(query, { query = it }, "Search targets and results", description = "Search the log") }
             item { SegmentedControl(LogMode.entries.map { it.label }, state.mode.ordinal, { actions.onMode(LogMode.entries[it]) }, Modifier.padding(top = 4.dp, bottom = 4.dp)) }
             if (state.undoCount > 0) item {
                 HairPanel(Modifier.fillMaxWidth()) {
@@ -145,7 +153,15 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
                     }
                 }
             }
-            if (state.scanCount > 0) item {
+            if (hits != null && hits.total > 0) {
+                item(key = "hits") { SignalLabel("In saved results · ${hits.total}", Modifier.padding(top = 10.dp, start = 2.dp)) }
+                items(hits.shown, key = { "h-${it.recordId}-${it.finding.id}" }) { h -> HitRow(h) { actions.onFinding(h) } }
+                if (hits.total > hits.shown.size) item(key = "more") { Text("Only the first ${hits.shown.size} are shown. Add a word to narrow it down.", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 2.dp)) }
+            }
+            if (q.isNotEmpty() && hits != null && hits.total == 0 && targets.isEmpty()) item(key = "none") {
+                Text("Nothing saved matches.", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp, horizontal = 2.dp))
+            }
+            if (state.scanCount > 0 && q.isEmpty()) item {
                 Box(Modifier.fillMaxWidth().padding(top = 6.dp), contentAlignment = Alignment.Center) {
                     TextButton(onClick = { confirmClear = true }, Modifier.heightIn(min = 48.dp)) { SignalLabel("Clear all scans") }
                 }
@@ -212,6 +228,25 @@ private fun ScanRow(s: ScanSnapshot, now: Long, onOpen: () -> Unit) {
             Text(ago(s.ts, now), color = sig.muted, style = ReconType.labelSmall)
         }
         if (s.isArea) RecordsTag(s.records) else RiskTag(s.risk)
+    }
+}
+
+/** A result found by the search: what it is, whose it is and, when the title doesn't show it, the line that matched. */
+@Composable
+private fun HitRow(h: LogHit, onOpen: () -> Unit) {
+    val sig = ReconTheme.signal
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, sig.text.copy(alpha = 0.07f), RoundedCornerShape(10.dp))
+            .clickable(onClickLabel = "Open this result", onClick = onOpen).padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Icon(h.input.type.icon(), null, tint = sig.muted, modifier = Modifier.size(18.dp))
+        Column(Modifier.weight(1f)) {
+            Text(h.finding.title, color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            h.snippet?.let { Text(it, color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+            Text("${h.finding.module.label} · ${h.input.raw}", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (h.finding.scorable && h.finding.severity == Severity.EXPOSED) StatusTag("Exposed", Tone.ALERT)
     }
 }
 

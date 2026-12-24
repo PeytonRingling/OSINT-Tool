@@ -132,7 +132,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         RuntimeEnvironment.setQualifiers(device.qualifiers)
     }
 
-    private fun shot(name: String, tab: Tab? = Tab.HOME, me: GeoPoint? = null, content: @Composable (expanded: Boolean, pad: PaddingValues) -> Unit) {
+    private fun shot(name: String, tab: Tab? = Tab.HOME, me: GeoPoint? = null, tap: String? = null, content: @Composable (expanded: Boolean, pad: PaddingValues) -> Unit) {
         rule.setContent {
             ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
               CompositionLocalProvider(LocalImagesEnabled provides false, LocalUserLocation provides me) {
@@ -148,6 +148,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
               }
             }
         }
+        tap?.let { rule.onNodeWithText(it).performClick(); rule.waitForIdle() }
         rule.mainClock.autoAdvance = false
         rule.mainClock.advanceTimeBy(2_500)
         rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/$name.png")
@@ -454,6 +455,15 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, checkup = plan), LogActions(), contentPadding = pad)
     }
 
+    @Test fun log_search() = shot("09d_log_search", tab = Tab.HISTORY) { _, pad ->
+        val hits = vip.ringling.recon.domain.LogSearch.find(planRecords, "password")
+        LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, hits = hits), LogActions(), contentPadding = pad, startQuery = "password")
+    }
+
+    @Test fun breach_feed_search() = shot("14c_breach_feed_search", tab = null) { _, pad ->
+        vip.ringling.recon.ui.breaches.BreachFeedScreen(feedState, {}, {}, {}, {}, contentPadding = pad, startQuery = "adobe")
+    }
+
     @Test fun target_history() = shot("09c_target_history", tab = null) { _, pad ->
         val old = ResultsUiState(findings = hibpSamples)
         fun rec(id: String, days: Long, f: List<vip.ringling.recon.domain.Finding>) = vip.ringling.recon.domain.ScanRecord(id, email, NOW - days * 86_400_000, f)
@@ -596,6 +606,9 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     }
 
     @Test fun settings_sources() = system("10c_settings_sources", vip.ringling.recon.ui.settings.SysPart.SOURCES)
+    @Test fun settings_key() = shot("10f_settings_key", tab = Tab.SETTINGS) { _, pad ->
+        SettingsScreen(SettingsUiState(AppSettings(), mapOf(ApiKeyId.HIBP to "demo-hibp-key-0000"), history.size, "0.1.0"), SettingsActions(), contentPadding = pad, initiallyExpandedKey = ApiKeyId.HIBP)
+    }
     @Test fun settings_data() = system("10d_settings_data", vip.ringling.recon.ui.settings.SysPart.DATA)
     @Test fun settings_locked() = system("10e_settings_app_lock", vip.ringling.recon.ui.settings.SysPart.PRIVACY, AppSettings(appLock = true, opsec = true))
 
@@ -614,7 +627,8 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         fun hit(name: String, host: String) = Finding("IDENTITY-$name", ModuleId.IDENTITY, name, "d", Severity.INFO, "https://$host/testuser")
         val rows = listOf(hit("GitHub", "github.com"), hit("Tumblr", "testuser.tumblr.com"), hit("Chess.com", "chess.com"), hit("Old Forum", "forum.example.org"), hit("Flickr", "flickr.com"), hit("Reddit", "reddit.com"))
         val t = ScanInput("testuser", InputType.USERNAME)
-        val marks = mapOf("Flickr" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.CLOSED, NOW), "Reddit" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.KEEP, NOW))
+        val marks = mapOf("Flickr" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.CLOSED, NOW), "Reddit" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.KEEP, NOW),
+            "Tumblr" to vip.ringling.recon.domain.AccountMark(vip.ringling.recon.domain.AccountChoice.ASKED, NOW - 34 * 86_400_000L))
         val day = 86_400_000L
         vip.ringling.recon.data.CleanupView(
             vip.ringling.recon.domain.AccountCleanup.build(listOf(vip.ringling.recon.domain.ScanRecord("c", t, NOW, rows))) { _, s -> marks[s] }, 1,
@@ -623,11 +637,17 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         )
     }
 
-    @Test fun cleanup_accounts() = shot("15_cleanup_accounts", tab = null) { _, pad ->
+    @Test fun cleanup_accounts() = shot("15_cleanup_accounts", tab = null, tap = "GitHub") { _, pad ->
         vip.ringling.recon.ui.cleanup.CleanupScreen(vip.ringling.recon.ui.cleanup.CleanupUiState(cleanupView), vip.ringling.recon.ui.cleanup.CleanupActions(), contentPadding = pad, now = NOW)
     }
 
-    @Test fun cleanup_brokers() = shot("15b_cleanup_brokers", tab = null) { _, pad ->
+    @Test fun cleanup_letter() = shot("15c_cleanup_letter", tab = null) { _, pad ->
+        androidx.compose.foundation.layout.Box(Modifier.padding(pad)) {
+            vip.ringling.recon.ui.cleanup.RequestForm(vip.ringling.recon.domain.DeletionRequest("Tumblr", broker = false, name = "Test User", email = "testuser@example.com", username = "testuser", law = vip.ringling.recon.domain.PrivacyLaw.EU_UK), vip.ringling.recon.ui.cleanup.CleanupActions(), {})
+        }
+    }
+
+    @Test fun cleanup_brokers() = shot("15b_cleanup_brokers", tab = null, tap = "Whitepages") { _, pad ->
         vip.ringling.recon.ui.cleanup.CleanupScreen(vip.ringling.recon.ui.cleanup.CleanupUiState(cleanupView), vip.ringling.recon.ui.cleanup.CleanupActions(), contentPadding = pad, initialTab = 1, now = NOW)
     }
 
