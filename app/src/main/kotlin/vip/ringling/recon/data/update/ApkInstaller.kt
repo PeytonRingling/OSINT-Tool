@@ -45,6 +45,13 @@ open class ApkInstaller @Inject constructor(@ApplicationContext private val cont
             if (Build.VERSION.SDK_INT >= 31) setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
         }
         val id = installer.createSession(params)
+        try { commit(installer, id, apk) } catch (e: Exception) {
+            runCatching { installer.abandonSession(id) } // otherwise the half-written copy of the APK stays on disk
+            throw e
+        }
+    }
+
+    private fun commit(installer: PackageInstaller, id: Int, apk: File) {
         installer.openSession(id).use { session ->
             apk.inputStream().use { input ->
                 session.openWrite("Recon.apk", 0, apk.length()).use { out -> input.copyTo(out); session.fsync(out) }

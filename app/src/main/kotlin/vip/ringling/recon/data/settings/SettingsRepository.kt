@@ -11,6 +11,7 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.shareIn
@@ -84,6 +85,13 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
         vip.ringling.recon.data.net.Opsec.on = s.opsec
         vip.ringling.recon.data.net.ProxyState.apply(s.proxyMode, s.proxyHost, s.proxyPort)
     }.shareIn(CoroutineScope(SupervisorJob() + Dispatchers.IO), SharingStarted.Eagerly, replay = 1)
+
+    /**
+     * Waits for the saved settings (and with them the proxy) to be applied. Until then every request is held at a dead port, so background work
+     * that starts together with the process would fail all its lookups. False if they didn't load in time.
+     */
+    suspend fun awaitLoaded(timeoutMillis: Long = 15_000L): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(timeoutMillis) { settings.first() } != null
 
     suspend fun setTheme(mode: ThemeMode) = context.store.edit { it[themeKey] = mode.name }
     suspend fun setDynamic(on: Boolean) = context.store.edit { it[dynamicKey] = on }

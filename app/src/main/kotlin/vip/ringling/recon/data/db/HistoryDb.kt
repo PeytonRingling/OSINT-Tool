@@ -63,6 +63,9 @@ interface ScanDao {
     @Query("SELECT * FROM scans WHERE id = :id")
     suspend fun find(id: String): ScanEntity?
 
+    @Query("SELECT * FROM scans WHERE type = :type AND TRIM(query) = :value COLLATE NOCASE AND timestamp < :before ORDER BY timestamp DESC LIMIT 1")
+    suspend fun previous(type: String, value: String, before: Long): ScanEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(e: ScanEntity)
 
@@ -275,6 +278,10 @@ interface WatchDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(e: WatchEntity)
+
+    /** Stores a check's outcome. Does nothing when the watch was removed (or replaced by another type) while the check was running. */
+    @Query("UPDATE watch SET knownJson = :known, lastChecked = :checked, lastChange = :change WHERE id = :id AND type = :type")
+    suspend fun recordCheck(id: String, type: String, known: String, checked: Long, change: Long): Int
 
     @Query("DELETE FROM watch WHERE id = :id")
     suspend fun delete(id: String)

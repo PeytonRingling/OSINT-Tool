@@ -9,6 +9,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import vip.ringling.recon.data.db.CaseFileDao
 import vip.ringling.recon.data.db.CaseFileEntity
 import vip.ringling.recon.data.db.CaseNoteEntity
@@ -26,15 +27,17 @@ class CaseFileRepository @Inject constructor(private val stored: CaseFileDao) {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val cases = TemporarySession.database.flatMapLatest { db -> if (db == null) savedCases else observe(db.caseFiles()) }
     private fun observe(dao: CaseFileDao): Flow<List<CaseFile>> = combine(dao.cases(), dao.targets(), dao.notes()) { cs, ts, ns ->
+        val targets = ts.groupBy { it.caseId }
+        val notes = ns.groupBy { it.caseId }
         cs.mapIndexed { i, c ->
             CaseFile(
                 c.id, c.name, c.createdAt, i + 1,
-                ts.filter { it.caseId == c.id }.mapNotNull { t -> runCatching { CaseTarget(InputType.valueOf(t.type), t.value, t.addedAt) }.getOrNull() },
-                ns.filter { it.caseId == c.id }.map { CaseNote(it.id, it.text, it.ts) },
+                targets[c.id].orEmpty().mapNotNull { t -> runCatching { CaseTarget(InputType.valueOf(t.type), t.value, t.addedAt) }.getOrNull() },
+                notes[c.id].orEmpty().map { CaseNote(it.id, it.text, it.ts) },
                 c.tags.split(',').map { it.trim() }.filter { it.isNotEmpty() },
             )
         }
-    }
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     fun notebook(caseId: String): Flow<List<NotebookEntry>?> =

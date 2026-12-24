@@ -3,10 +3,12 @@ package vip.ringling.recon.data
 import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -103,9 +105,13 @@ class ScanController @Inject constructor(
         batchJob = scope.launch {
             val before = snapshots.snapshots.first()
             for (input in todo) {
+                ensureActive()
                 _batch.update { it.copy(current = input.raw) }
                 var last = ScanSession(input)
-                val ok = runCatching { runner.session(input, _enabled.value).collect { last = it } }.isSuccess
+                val ok = try {
+                    runner.session(input, _enabled.value).collect { last = it }
+                    true
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { false }
                 val prev = before.filter { it.type == input.type && it.value == input.raw }.maxByOrNull { it.ts }
                 val diff = if (ok && last.findings.isNotEmpty()) {
                     val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
@@ -113,7 +119,8 @@ class ScanController @Inject constructor(
                     if (save && !TemporarySession.active) history.add(ScanRecord(id, input, now, storable))
                     val snap = vip.ringling.recon.domain.ScanSnapshot.of(id, input, last.findings, now)
                     if (save && !TemporarySession.active) snapshots.add(snap)
-                    vip.ringling.recon.domain.ScanDiffs.compare(prev, snap, last.findings)
+                    // A source that failed this time would make its findings look removed: don't report those as gone.
+                    vip.ringling.recon.domain.ScanDiffs.compare(prev, snap, last.findings).let { if (last.anyFailed) it.copy(goneCount = 0) else it }
                 } else vip.ringling.recon.domain.ScanDiff(input, prev?.risk, prev?.risk ?: 0, emptyList(), 0, failed = true)
                 _batch.update { it.copy(done = it.done + 1, results = it.results + diff) }
             }
@@ -128,15 +135,31 @@ class ScanController @Inject constructor(
     fun modulesFor(input: ScanInput) = runner.modulesFor(input.type)
     fun rescan() { _session.value?.input?.let { start(it) } }
 
+    /** When the current scan started: "the previous scan" of a target is the newest one saved before this. */
+    @Volatile var startedAt: Long = System.currentTimeMillis()
+        private set
+
+    // A cancelled scan can still be handing over its last update on another thread. Only the newest scan may publish, so that update can't
+    // replace a newer session, bring back a cleared one, or leave a stopped scan showing as running.
+    private val publishLock = Any()
+    private var publisher = 0
+    private fun claim(change: () -> Unit): Int = synchronized(publishLock) { change(); ++publisher }
+    private fun publish(token: Int, s: ScanSession) = synchronized(publishLock) { if (token == publisher) _session.value = s.withPaidRows() }
+
+    /** What replaced each optional-lookup offer the user confirmed. The running scan knows nothing of it, so every update it hands over needs these again. */
+    private var paidRows = emptyMap<String, List<Finding>>()
+    private fun ScanSession.withPaidRows() = if (paidRows.isEmpty()) this else copy(findings = findings.flatMap { paidRows[it.id] ?: listOf(it) })
+
     fun start(input: ScanInput, enabled: Set<ModuleId>? = _enabled.value) {
         job?.cancel()
         vip.ringling.recon.domain.MapMemory.reset()
+        startedAt = System.currentTimeMillis()
         _serial.update { it + 1 }
-        _session.value = ScanSession(input)
+        val token = claim { paidRows = emptyMap(); _session.value = ScanSession(input) }
         val save = !TemporarySession.active
         job = scope.launch {
             var last = ScanSession(input)
-            runner.session(input, enabled).collect { s -> last = s; _session.value = s }
+            runner.session(input, enabled).collect { s -> last = s; publish(token, s) }
             // Registry results are live-lookup only and must never be stored (Idaho Code §74-120): keep the
             // query in history, drop the findings.
             val storable = last.findings.filter { it.module != ModuleId.REGISTRY && it.module != ModuleId.PEOPLE && it.paid == null }
@@ -152,29 +175,45 @@ class ScanController @Inject constructor(
     /** Stops a running scan, keeping what has streamed in so far; unfinished modules are marked stopped. */
     fun cancel() {
         job?.cancel()
-        _session.update { s ->
-            s?.copy(
-                statuses = s.statuses.mapValues { (_, v) -> if (v == ModuleStatus.RUNNING || v == ModuleStatus.QUEUED) ModuleStatus.FAILED else v },
-                errors = s.errors + s.statuses.filterValues { it == ModuleStatus.RUNNING || it == ModuleStatus.QUEUED }.keys.associateWith { "Stopped" },
-            )
+        claim {
+            _session.update { s ->
+                s?.copy(
+                    statuses = s.statuses.mapValues { (_, v) -> if (v == ModuleStatus.RUNNING || v == ModuleStatus.QUEUED) ModuleStatus.FAILED else v },
+                    errors = s.errors + s.statuses.filterValues { it == ModuleStatus.RUNNING || it == ModuleStatus.QUEUED }.keys.associateWith { "Stopped" },
+                )
+            }
         }
     }
 
     fun clear() {
         job?.cancel()
-        _session.value = null
+        claim { paidRows = emptyMap(); _session.value = null }
     }
 
     /** Runs a paid lookup the user has already confirmed in the UI. The offer row turns into a pending row, then the result. */
     fun runPaid(offer: Finding) {
         val action = offer.paid ?: return
-        val input = _session.value?.input ?: return
         val pending = Finding(offer.id.removeSuffix("-offer") + "-pending", offer.module, "Looking up…", "Waiting for the provider to answer.", vip.ringling.recon.domain.Severity.INFO)
-        _session.update { s -> s?.copy(findings = s.findings.map { if (it.id == offer.id) pending else it }) }
+        // The offer must still be on screen: a second tap must not buy the same lookup twice.
+        val (input, serial) = synchronized(publishLock) {
+            val s = _session.value?.takeIf { s -> s.findings.any { it.id == offer.id && it.paid != null } } ?: return
+            paidRows = paidRows + (offer.id to listOf(pending))
+            _session.value = s.withPaidRows()
+            s.input to _serial.value
+        }
         scope.launch {
-            val results = paidLookups.firstNotNullOfOrNull { p -> runCatching { p.runPaid(action.id, input) }.getOrNull()?.takeIf { it.isNotEmpty() } }
+            val results = paidLookups.firstNotNullOfOrNull { p ->
+                (try { p.runPaid(action.id, input) } catch (e: CancellationException) { throw e } catch (_: Exception) { null })?.takeIf { it.isNotEmpty() }
+            }
                 ?: listOf(Finding(offer.id.removeSuffix("-offer") + "-error", offer.module, "Lookup failed", "No result came back.", vip.ringling.recon.domain.Severity.INFO))
-            _session.update { s -> s?.copy(findings = s.findings.flatMap { if (it.id == pending.id) results else listOf(it) }) }
+            // Offer ids are the same for every target: an answer that arrives after another scan started must not land in that scan.
+            synchronized(publishLock) {
+                val s = _session.value
+                if (s != null && serial == _serial.value) {
+                    paidRows = paidRows + (offer.id to results)
+                    _session.value = s.copy(findings = s.findings.flatMap { if (it.id == pending.id) results else listOf(it) })
+                }
+            }
         }
     }
 
