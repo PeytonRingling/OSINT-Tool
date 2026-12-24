@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import vip.ringling.recon.data.net.ProxyState
@@ -27,6 +28,9 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
     @Inject lateinit var dataGuard: dagger.Lazy<vip.ringling.recon.data.DataGuard>
     @Inject lateinit var snapshotRepo: dagger.Lazy<vip.ringling.recon.data.SnapshotRepository>
 
+    @Inject lateinit var handledRepo: dagger.Lazy<vip.ringling.recon.data.HandledRepository>
+    @Inject lateinit var history: dagger.Lazy<vip.ringling.recon.data.HistoryRepository>
+
     override fun onCreate() {
         super.onCreate()
         getSharedPreferences("quota", MODE_PRIVATE).let { p -> vip.ringling.recon.data.net.QuotaMeter.shared.attach(p.getString("usage", null)) { v -> p.edit { putString("usage", v) } } }
@@ -36,6 +40,14 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
                 runCatching { vip.ringling.recon.data.RetentionWorker.sync(this@ReconApp, days) }
                 runCatching { dataGuard.get().purgeOlderThan(days) }
                 runCatching { vip.ringling.recon.data.watch.AutoRescanScheduler.sync(this@ReconApp, rescan) } // WorkManager may be absent (e.g. under test)
+            }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            runCatching {
+                handledRepo.get().carryOver {
+                    // Reading opens the database, so its status is known only afterwards. In a session-only one the real scans are missing.
+                    history.get().records.first().takeIf { vip.ringling.recon.data.db.DbEncryption.status?.sessionOnly != true }
+                }
             }
         }
         // Keep the risk widget's single number in step with the stored scans (also clears it when everything is wiped).

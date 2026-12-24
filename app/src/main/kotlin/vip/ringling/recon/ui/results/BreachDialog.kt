@@ -101,7 +101,7 @@ internal fun BreachDialog(report: BreachReport, input: ScanInput, state: Results
                                     BreachAdvice.forClasses(event.fields.toList()).forEach { Text(it, color = sig.text) }
                                 }
                                 if (!temporary) SignalButton(if (done(event)) "Reopen review" else "Mark secured",
-                                    { actions.onHandled(event.tracking(input), !done(event)) }, Modifier.fillMaxWidth(), filled = !done(event))
+                                    { actions.onReview(event.tracking(input), !done(event)) }, Modifier.fillMaxWidth(), filled = !done(event))
                             }
                         }
                     }

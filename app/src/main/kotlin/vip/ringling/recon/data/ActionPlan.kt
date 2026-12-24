@@ -11,6 +11,6 @@ import vip.ringling.recon.domain.CheckupBuilder
 /** The fixes across every saved scan, shared by Home, the Log and the plan screen so they always agree. Null when nothing has been scanned. */
 class ActionPlan @Inject constructor(history: HistoryRepository, handled: HandledRepository) {
     val checkup: Flow<Checkup?> = combine(history.records, handled.handled) { records, done ->
-        CheckupBuilder.build(records) { HandledRepository.keyOf(it) in done }
+        CheckupBuilder.build(records) { HandledRepository.keyOf(it.input, it.finding) in done }
     }.flowOn(Dispatchers.Default)
 }

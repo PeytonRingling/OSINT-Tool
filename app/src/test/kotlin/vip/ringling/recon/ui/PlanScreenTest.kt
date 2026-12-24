@@ -27,7 +27,7 @@ class PlanScreenTest {
 
     private fun plan(handled: Set<String> = emptySet()) = CheckupBuilder.build(listOf(ScanRecord("r1", ScanInput("a@x.com", InputType.EMAIL), 1, listOf("Adobe", "Zynga").map {
         Finding("BREACH-hibp-$it", ModuleId.BREACH, it, "d", Severity.EXPOSED)
-    }))) { it.title in handled }
+    }))) { it.finding.title in handled }
 
     @Test fun fixesOpenTheirFindingAndCanBeMarkedDone() {
         val marked = mutableListOf<Pair<String, Boolean>>(); val opened = mutableListOf<String>()

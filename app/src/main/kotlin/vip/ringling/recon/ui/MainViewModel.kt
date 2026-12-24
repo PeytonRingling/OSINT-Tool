@@ -9,6 +9,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
@@ -41,8 +43,6 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
     fun backupSaved(partial: Boolean) { viewModelScope.launch { settingsRepo.recordBackup(partial) } }
     fun dismissWelcome() { viewModelScope.launch { settingsRepo.setOnboarded() } }
-    /** Set when something outside the Cases screen (the radar's "New case" button) asks it to open the new-case dialog. */
-
     /** Pin a scanned target to a case (only the target is kept, never findings). */
     fun pin(caseId: String, input: vip.ringling.recon.domain.ScanInput) { viewModelScope.launch { caseFiles.addTarget(caseId, input.type, input.raw) } }
     fun createCaseWith(name: String, input: vip.ringling.recon.domain.ScanInput) {
@@ -82,10 +82,6 @@ class DetailViewModel @Inject constructor(
     private val handledRepo: vip.ringling.recon.data.HandledRepository,
 ) : ViewModel() {
     private val id: String = checkNotNull(handle["id"])
-    val handled: StateFlow<Set<String>> = handledRepo.handled.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-    fun setHandled(f: Finding, on: Boolean) { viewModelScope.launch { handledRepo.set(f, on) } }
-    val doneSteps: StateFlow<Set<String>> = handledRepo.doneSteps.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
-    fun setStep(f: Finding, index: Int, done: Boolean, total: Int) { viewModelScope.launch { handledRepo.setStep(f, index, done, total) } }
     /** Set when the finding was opened from a saved scan. Finding ids repeat across scans ("DOMAIN-rdap"), so the id alone could show another target's data. */
     private val recordId: String? = handle["record"]
     /** The finding with the scan target it belongs to. */
@@ -104,6 +100,15 @@ class DetailViewModel @Inject constructor(
         }
     }
     val finding: StateFlow<Finding?> = shownWithInput.map { it?.first }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    private val keyed = shownWithInput.map { p -> p?.let { vip.ringling.recon.data.HandledRepository.keyOf(it.second, it.first) } }.distinctUntilChanged()
+    /** This finding's mark and ticked steps, for the target it was opened from. */
+    val handled: StateFlow<Boolean> = combine(keyed, handledRepo.handled) { k, all -> k != null && k in all }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val doneSteps: StateFlow<Set<Int>> = combine(keyed, handledRepo.doneSteps) { k, all -> if (k == null) emptySet() else all.filter { it.startsWith("$k:") }.mapNotNull { it.substringAfter(':').toIntOrNull() }.toSet() }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptySet())
+    fun setHandled(f: Finding, on: Boolean) { viewModelScope.launch { target()?.let { handledRepo.set(it, f, on) } } }
+    fun setStep(f: Finding, index: Int, done: Boolean, total: Int) { viewModelScope.launch { target()?.let { handledRepo.setStep(it, f, index, done, total) } } }
+    private suspend fun target(): ScanInput? = shownWithInput.first()?.second
     /** The address whose leaked values this finding can open, see [vip.ringling.recon.ui.detail.revealTarget]. */
     val revealTarget: StateFlow<String?> = shownWithInput.map { p -> p?.let { vip.ringling.recon.ui.detail.revealTarget(it.first, it.second) } }
         .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)

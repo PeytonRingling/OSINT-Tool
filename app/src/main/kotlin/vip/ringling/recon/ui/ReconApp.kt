@@ -371,13 +371,13 @@ fun ReconApp() {
                     composable("finding/{id}?record={record}", arguments = listOf(androidx.navigation.navArgument("record") { nullable = true; defaultValue = null })) {
                         val vm: DetailViewModel = hiltViewModel()
                         val f by vm.finding.collectAsStateWithLifecycle()
-                        val handledSet by vm.handled.collectAsStateWithLifecycle()
+                        val handled by vm.handled.collectAsStateWithLifecycle()
                         val doneSteps by vm.doneSteps.collectAsStateWithLifecycle()
                         val revealFor by vm.revealTarget.collectAsStateWithLifecycle()
                         val reveal = vip.ringling.recon.ui.detail.rememberLeakReveal(hiltViewModel(), revealFor)
                         CompositionLocalProvider(LocalSharedScopes provides SharedScopes(this@SharedTransitionLayout, this)) {
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep), onBack = { nav.back() }, contentPadding = pad, handled = vip.ringling.recon.data.HandledRepository.keyOf(it) in handledSet, doneSteps = doneSteps, reveal = reveal) }
+                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep), onBack = { nav.back() }, contentPadding = pad, handled = handled, doneSteps = doneSteps, reveal = reveal) }
                             }
                         }
                     }

@@ -3,7 +3,9 @@ package vip.ringling.recon.domain
 import vip.ringling.recon.domain.Exposure.issue
 
 /** One finding a fix would settle, with the saved scan it came from. */
-data class FixItem(val target: String, val recordId: String, val finding: Finding)
+data class FixItem(val input: ScanInput, val recordId: String, val finding: Finding) {
+    val target: String get() = input.raw
+}
 
 /** One action that would improve several targets at once. */
 data class CheckupFix(
@@ -29,12 +31,12 @@ data class Checkup(
 object CheckupBuilder {
     private fun passwordish(f: Finding) = f.tags.any { it.contains("password", ignoreCase = true) }
 
-    fun build(records: List<ScanRecord>, isHandled: (Finding) -> Boolean = { false }): Checkup? {
+    fun build(records: List<ScanRecord>, isHandled: (FixItem) -> Boolean = { false }): Checkup? {
         val latest = records.filter { !it.input.type.countsOnly && it.input.type != InputType.IMAGE }
             .groupBy { it.input.type to it.input.raw.trim().lowercase() }.values.map { l -> l.maxBy { it.timestampMillis } }
         if (latest.isEmpty()) return null
         // Hashing every finding is the slow part, so it happens once per exposed finding.
-        val (closed, open) = latest.flatMap { r -> r.findings.filter { it.scorable && it.severity == Severity.EXPOSED }.map { FixItem(r.input.raw, r.id, it) } }.partition { isHandled(it.finding) }
+        val (closed, open) = latest.flatMap { r -> r.findings.filter { it.scorable && it.severity == Severity.EXPOSED }.map { FixItem(r.input, r.id, it) } }.partition(isHandled)
         val fixes = mutableListOf<CheckupFix>()
         val stealer = open.filter { Exposure.hasStealerLogs(listOf(it.finding)) }
         if (stealer.isNotEmpty()) fixes += CheckupFix("Treat a device as compromised", "Stealer logs come from infected devices: scan them, then change every password.", stealer.targets(), urgent = true, items = stealer, closable = false)
