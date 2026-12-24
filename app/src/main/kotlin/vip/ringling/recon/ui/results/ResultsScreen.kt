@@ -132,8 +132,21 @@ fun ResultsHeader(state: ResultsUiState, actions: ResultsActions, modifier: Modi
             Text(state.input?.raw.orEmpty(), color = sig.text, style = ReconType.value, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         SignalIconButton(Icons.Rounded.BookmarkAdd, "Pin to case", actions.onPin)
-        if (state.input?.type?.countsOnly == false && state.findings.any { vip.ringling.recon.domain.Export.exportable(it) }) SignalIconButton(Icons.Rounded.Description, "Save PDF report", actions.onReport)
-        if (state.findings.any { vip.ringling.recon.domain.Export.exportable(it) }) SignalIconButton(Icons.Rounded.FileDownload, "Export report", actions.onExport)
+        if (state.findings.any { vip.ringling.recon.domain.Export.exportable(it) }) SaveMenu(report = state.input?.type?.countsOnly == false, actions)
+    }
+}
+
+/** One save button for both formats, so the address keeps its room in the header. */
+@Composable
+private fun SaveMenu(report: Boolean, actions: ResultsActions) {
+    if (!report) { SignalIconButton(Icons.Rounded.FileDownload, "Export report", actions.onExport); return }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        SignalIconButton(Icons.Rounded.FileDownload, "Save results", { open = true })
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = ReconTheme.signal.panel) {
+            androidx.compose.material3.DropdownMenuItem({ Text("PDF report") }, { open = false; actions.onReport() }, leadingIcon = { Icon(Icons.Rounded.Description, null) })
+            androidx.compose.material3.DropdownMenuItem({ Text("JSON data") }, { open = false; actions.onExport() }, leadingIcon = { Icon(Icons.Rounded.FileDownload, null) })
+        }
     }
 }
 
@@ -206,9 +219,20 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
             if (mailGrade != null) item(key = "mailgrade") { MailGradeCard(mailGrade) }
             if (briefing != null) item(key = "briefing") { BriefingCard(briefing) }
             item {
-                BracketPanel(Modifier.fillMaxWidth().height(262.dp)) {
-                    OrbitGraph(input?.type?.icon() ?: ModuleId.BREACH.icon(), input?.raw.orEmpty(), nodes, Modifier.fillMaxSize(), onNode = { sheet = SheetFor.Module(it.module, it.label) }, scanning = state.running)
-                    if (showFindingsButton) SignalButton("${scored.size} findings ›", actions.onShowFindings, Modifier.align(Alignment.BottomEnd).padding(10.dp), mono = true)
+                BracketPanel(Modifier.fillMaxWidth()) {
+                    Column {
+                        OrbitGraph(input?.type?.icon() ?: ModuleId.BREACH.icon(), input?.raw.orEmpty(), nodes, Modifier.fillMaxWidth().height(262.dp), onNode = { sheet = SheetFor.Module(it.module, it.label) }, scanning = state.running)
+                        if (showFindingsButton && scored.isNotEmpty()) {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(sig.hairline))
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = actions.onShowFindings).padding(horizontal = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(if (scored.size == 1) "See the 1 finding" else "See all ${scored.size} findings", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
+                                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.signal)
+                            }
+                        }
+                    }
                 }
             }
             if (report.events.isNotEmpty() && input != null) item(key = "intelligence") {
@@ -414,7 +438,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
                     SelectedFindingCard(r, vip.ringling.recon.data.HandledRepository.keyOf(r) in state.handled, actions.onOpenFinding, actions.onPin, "Open record", Modifier.padding(start = 12.dp, end = 12.dp, top = contentPadding.calculateTopPadding() + 8.dp), onHandled = null)
                 }
                 if (state.registryAck) {
-                    val inset = if (state.selectedId == null) contentPadding.calculateTopPadding() else 0.dp
+                    val inset = if (state.selectedId == null) contentPadding.calculateTopPadding() + 8.dp else 8.dp
                     SignalButton("Map legend", { legend = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = inset))
                 }
                 AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding)
@@ -517,13 +541,11 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
                         else Box(Modifier.weight(1f))
                         SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp), mono = true)
                     }
-                    Text("YOUR LOCATION STAYS ON THIS DEVICE", color = sig.muted, style = ReconType.labelSmall.copy(fontSize = 9.5.sp), modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
                     val missing = records.count { it.geo == null }
                     val approximate = records.count { it.geo != null && vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags }
-                    Text("${records.size - missing} mapped · $missing unmapped · $approximate marked approximate",
-                        style = MaterialTheme.typography.bodySmall, color = sig.text)
+                    val placed = listOfNotNull("$missing not on the map".takeIf { missing > 0 }, "$approximate placed approximately".takeIf { approximate > 0 }, "Your location stays on this device")
+                    Text(placed.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = sig.muted, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
                 }
-                if (!state.running && extras.none { it.id == "REGISTRY-nostate" }) RegistryVerification(received)
                 LegalNoticeBanner(Modifier.padding(horizontal = 0.dp))
                 summary?.let { RegistrySummaryRow(it, Modifier.padding(horizontal = 0.dp)) }
             }
@@ -531,6 +553,8 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
             if (closest.isNotEmpty()) item(key = "closest") { ClosestCard(closest) { actions.onFinding(it) } }
             extras.filter { it.id != "REGISTRY-summary" && !(unknown && it.id == "REGISTRY-none") }.forEach { n -> item(key = n.id) { RegistryNoteRow(n) } }
             items(sorted, key = { it.id }) { r -> RegistryRow(r, me, state.selectedId == r.id, expandable = true, onOpen = { actions.onOpenFinding(r) }) { actions.onFinding(r) } }
+            // Last, so the records come first; an empty or failed search still shows it on the first screen.
+            if (!state.running && extras.none { it.id == "REGISTRY-nostate" }) item(key = "verify") { RegistryVerification(received) }
         }
     }
 }
@@ -589,8 +613,8 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
 fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled: Set<String> = emptySet(), showSeverity: Boolean = true, showTags: Boolean = true, onOpen: (Finding) -> Unit) {
     val sig = ReconTheme.signal
     HairPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
-            Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); SignalLabel(trailing) }
+        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); SignalLabel(trailing) }
             var all by rememberSaveable(title) { mutableStateOf(false) }
             val keys = remember(items) { items.map { vip.ringling.recon.data.HandledRepository.keyOf(it) } }
             // A long group (a username sweep, a crt.sh dump) is drawn in one go, so it starts short.
@@ -605,23 +629,16 @@ fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled:
                     if (f.imageUrl != null) RemoteImage(f.imageUrl, "Logo", Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit, placeholderIcon = false)
                     else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) { Icon(f.module.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(f.title, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(f.detail.lineSequence().first(), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (showTags && f.tags.isNotEmpty()) {
-                            val shown = (f.tags.filter { it in f.hotTags } + f.tags.filter { it !in f.hotTags }).take(3)
-                            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(5.dp), verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.padding(top = 2.dp)) {
-                                shown.forEach { StatusTag(it, if (it in f.hotTags) Tone.ALERT else Tone.INFO) }
-                                if (f.tags.size > shown.size) StatusTag("+${f.tags.size - shown.size}", Tone.MUTED)
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(f.title, Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (done) StatusTag("Handled ✓", Tone.SAFE) else if (showSeverity) StatusTag(if (f.severity == Severity.EXPOSED) "Exposed" else "Info", if (f.severity == Severity.EXPOSED) Tone.ALERT else Tone.INFO)
                         }
-                    }
-                    Column(horizontalAlignment = Alignment.End) {
-                        if (done) StatusTag("Handled ✓", Tone.SAFE) else if (showSeverity) StatusTag(if (f.severity == Severity.EXPOSED) "Exposed" else "Info", if (f.severity == Severity.EXPOSED) Tone.ALERT else Tone.INFO)
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+                        Text(f.detail.lineSequence().first(), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        if (showTags && f.tags.isNotEmpty()) vip.ringling.recon.ui.components.TagRow(f.tags, f.hotTags)
                     }
                 }
             }
-            if (!all && items.size > GROUP_LIMIT + 5) SignalButton("Show all ${items.size}", { all = true }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp, end = 8.dp), mono = true)
+            if (!all && items.size > GROUP_LIMIT + 5) SignalButton("Show all ${items.size}", { all = true }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), mono = true)
         }
     }
 }

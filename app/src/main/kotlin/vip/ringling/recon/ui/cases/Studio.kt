@@ -109,25 +109,28 @@ internal fun Studio(
         if (message.isNotEmpty()) Text(message, color = sig.signal)
         val current = image
         if (current == null) {
-            SignalLabel("Web evidence", color = sig.signal)
-            OutlinedTextField(link, { link = it.take(1024) }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Public HTTPS URL") })
-            Text("Contacts this site once. Review the text excerpt and response hash before saving. Avoid links containing secrets.", color = sig.muted)
-            SignalButton("Capture page text", {
-                runTask("Unable to capture. Use a direct public HTTPS page under 2 MB. Check privacy settings and redirects.") {
-                    onDraft(capture(link, caseId))
+            StudioCard("Web page", "Saves a text excerpt and a response hash. The site is contacted once, so avoid links containing secrets.") {
+                SignalTextField(link, { link = it.take(1024) }, "https://…", description = "Public HTTPS URL", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+                SignalButton("Capture page text", {
+                    runTask("Unable to capture. Use a direct public HTTPS page under 2 MB. Check privacy settings and redirects.") {
+                        onDraft(capture(link, caseId))
+                    }
+                }, Modifier.fillMaxWidth(), filled = true, enabled = !busy && link.isNotBlank())
+                val archive = remember(link) { runCatching { EvidenceReview.archive(link) }.getOrNull() }
+                SignalButton("View archived snapshots", {
+                    archive?.let { vip.ringling.recon.ui.LinkOpener.openOrCopy(context, it)?.let { notice -> message = notice } }
+                }, Modifier.fillMaxWidth(), enabled = archive != null && !busy)
+                Text("Snapshots open in your browser, and the Wayback Machine receives the address. Remove query strings and private paths first.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            StudioCard("Document", "Read English text, check photo metadata or black out details. All on this phone.") {
+                SignalButton("Open image or PDF", { pick.launch(arrayOf("image/*", "application/pdf")) }, Modifier.fillMaxWidth(), enabled = !busy)
+            }
+            StudioCard("Encrypted transfer", "Move this notebook to another phone with a passphrase.") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SignalButton("Back up", { backup = null; password = true }, Modifier.weight(1f), enabled = !busy && rows.isNotEmpty())
+                    SignalButton("Restore", { restore.launch(arrayOf("*/*")) }, Modifier.weight(1f), enabled = !busy)
                 }
-            }, Modifier.fillMaxWidth(), enabled = !busy && link.isNotBlank())
-            val archive = remember(link) { runCatching { EvidenceReview.archive(link) }.getOrNull() }
-            Text("Wayback Machine opens externally and receives the public URL. Remove query strings and private paths first.", color = sig.muted)
-            SignalButton("View archived snapshots", {
-                archive?.let { vip.ringling.recon.ui.LinkOpener.openOrCopy(context, it)?.let { notice -> message = notice } }
-            }, Modifier.fillMaxWidth(), enabled = archive != null && !busy)
-            SignalLabel("Documents", color = sig.signal)
-            SignalButton("Open image or PDF", { pick.launch(arrayOf("image/*", "application/pdf")) }, Modifier.fillMaxWidth(), enabled = !busy)
-            Text("Extract English text on device, inspect photo metadata or redact a copy. Saved text is searchable in the notebook.", color = sig.muted)
-            SignalLabel("Encrypted transfer", color = sig.signal)
-            SignalButton("Back up notebook", { backup = null; password = true }, Modifier.fillMaxWidth(), enabled = !busy && rows.isNotEmpty())
-            SignalButton("Restore notebook", { restore.launch(arrayOf("*/*")) }, Modifier.fillMaxWidth(), enabled = !busy)
+            }
         } else {
             Text(current.description)
             Text("File SHA-256 · ${current.fileHash}", style = MaterialTheme.typography.bodySmall)
@@ -177,6 +180,20 @@ internal fun Studio(
                     onDraft(NotebookEntry(0, caseId, name, body, "Unverified", now))
                 }
             }, Modifier.fillMaxWidth(), filled = true, enabled = !busy)
+        }
+    }
+}
+
+@Composable
+private fun StudioCard(title: String, detail: String, content: @Composable ColumnScope.() -> Unit) {
+    val sig = ReconTheme.signal
+    HairPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(title, color = sig.text, style = MaterialTheme.typography.titleMedium)
+                Text(detail, color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            content()
         }
     }
 }
