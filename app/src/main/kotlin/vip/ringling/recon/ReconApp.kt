@@ -43,6 +43,9 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
             }
         }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
+            settingsRepo.settings.filter { it.loaded }.map { it.cleanupReminders }.distinctUntilChanged().collect { runCatching { vip.ringling.recon.data.watch.CleanupReminderScheduler.sync(this@ReconApp, it) } }
+        }
+        CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             runCatching {
                 handledRepo.get().carryOver {
                     // Reading opens the database, so its status is known only afterwards. In a session-only one the real scans are missing.

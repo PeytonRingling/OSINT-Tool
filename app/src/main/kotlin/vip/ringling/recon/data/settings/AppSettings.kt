@@ -31,6 +31,8 @@ data class AppSettings(
     val lockSeconds: Int = 0,
     val allowLockedWidget: Boolean = false,
     val backupReminders: Boolean = false,
+    /** Tell the user when a deletion request or opt-out is worth another look. */
+    val cleanupReminders: Boolean = false,
     val lastBackup: Long = 0L,
     val lastPartialBackup: Long = 0L,
     val redactReports: Boolean = true,

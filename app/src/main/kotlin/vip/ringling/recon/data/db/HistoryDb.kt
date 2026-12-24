@@ -305,6 +305,9 @@ interface WatchDao {
     @Insert
     suspend fun addEvent(e: WatchEventEntity)
 
+    @Query("SELECT * FROM watch_event ORDER BY ts, id")
+    suspend fun eventRows(): List<WatchEventEntity>
+
     @Query("DELETE FROM watch_event WHERE id NOT IN (SELECT id FROM watch_event ORDER BY ts DESC, id DESC LIMIT $MAX_EVENTS)")
     suspend fun trimEvents()
 

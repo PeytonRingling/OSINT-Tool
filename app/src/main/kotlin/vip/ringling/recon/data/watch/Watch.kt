@@ -266,6 +266,7 @@ object WatchScheduler {
 
 object Notifier {
     private const val CHANNEL = "watch"
+    private const val CLEANUP = "cleanup"
 
     /**
      * How a notification names a target. Notifications can show on the lock screen, so an email keeps only its first two characters and its
@@ -288,6 +289,18 @@ object Notifier {
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(open).setAutoCancel(true).build()
         nm.notify(value.hashCode(), n)
+    }
+
+    /** Says how many, never which: the names of the companies stay off the lock screen. False when notifications aren't allowed. */
+    fun cleanup(ctx: Context, count: Int): Boolean {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
+        val nm = ctx.getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CLEANUP, "Clean up reminders", NotificationManager.IMPORTANCE_LOW))
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).setAction(vip.ringling.recon.domain.IncomingText.ACTION_CLEANUP), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        nm.notify(0xc1ea, NotificationCompat.Builder(ctx, CLEANUP).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Clean up")
+            .setContentText(if (count == 1) "1 deletion request is worth another look" else "$count deletion requests are worth another look")
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build())
+        return true
     }
 
     fun rescan(ctx: Context, summary: String) {

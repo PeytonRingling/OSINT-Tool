@@ -156,7 +156,8 @@ class MainActivity : ComponentActivity() {
             is Incoming.Prefill -> vm.requestPrefill(r.text)
             is Incoming.Link -> vm.requestLink(r.url)
             Incoming.ClipboardOnFocus -> scanClipboardOnFocus = true
-            Incoming.Watchlist -> vm.requestWatchlist()
+            Incoming.Watchlist -> vm.requestPage("watch")
+            Incoming.Cleanup -> vm.requestPage("cleanup")
             null -> return
         }
         setIntent(Intent(this, MainActivity::class.java))

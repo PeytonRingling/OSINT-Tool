@@ -92,6 +92,9 @@ class RadarViewModel @Inject constructor(
     /** Accounts the saved scans found that nobody has decided about yet. */
     val toCleanUp: StateFlow<Int> = cleanup.view.map { it.toReview }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
+    /** Deletion requests and opt-outs worth another look. */
+    val cleanupDue: StateFlow<Int> = cleanup.view.map { it.due(System.currentTimeMillis()) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
     /** Kinds of detail the saved scans say leaked. */
     val leakedKinds: StateFlow<Int> = known.source.map { it.profile().leaked.size }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 

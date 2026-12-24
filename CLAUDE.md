@@ -295,7 +295,7 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   Keep / I closed it / Not mine; a closed account a later scan still finds says "Still showing". *Data brokers* is a checklist (`Brokers`) with asked/removed dates and "check again" (30/90 days).
   Links only: Recon never fills in or sends an opt-out. `CloseGuides` holds official help pages found by search in December 2026; a site without one gets a web search that names the service, never the account.
   The broker addresses come from published guides and were NOT opened from here: re-check them now and then. Radaris and PeekYou are left out (sources conflict).
-  `CleanupRepository` stores hashes only (target + site) and ignores writes in a temporary session. Not in backups.
+  `CleanupRepository` stores hashes only (target + site) and ignores writes in a temporary session.
 - **Finding page** (`FindingDetail`): `Section`/`Divider` are shared with `BreachDetail`; copy/share in the header, one Save menu (evidence PDF, JSON), raw data closed by default. The made-up "weight" ring is gone: don't bring back a number the score doesn't use.
 - **System** = four parts (`SysPart`: Privacy, Sources, Data, App). Other screens open a part with `openSystem(part)` in `ReconApp`. API keys live under Sources: texts say "System → Sources".
 - **Home**: `pastMatches` lists saved targets while typing; tapping one opens its last scan (areas and names, which are never stored, run again).
@@ -316,7 +316,7 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 
 ## Watchlist page, What's out there, password check-up (added 2026-12-24)
 - **Watchlist** (`ui/watch`, route `watch`, opened from the row on Cases and from a watch notification): watched targets + a log of alerts. Room v7 table `watch_event` (`MIGRATION_6_7`, newest 200 kept, follows the
-  retention setting, deleted with its watch, not in backups). `WatchChecker` writes an alert only when it also moves the baseline. Alerts that were new stay marked while the page is open.
+  retention setting, deleted with its watch). `WatchChecker` writes an alert only when it also moves the baseline. Alerts that were new stay marked while the page is open.
   The notification uses `IncomingText.ACTION_WATCHLIST`, which only opens the page. Adding and removing watches lives here, not on Cases.
 - **What's out there** (`ui/known`, route `known`, tile on Home): `ExposureProfiles` (pure) turns the latest scan of each target around: which kinds of detail leaked and where, and what public profiles show. `KnownData` leaves
   out targets marked "Not mine" and closed accounts in Clean up. It contacts nobody and shows kinds of leaked data, never leaked values. Areas and names never count.
@@ -326,3 +326,14 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - **Dialogs** (`ui/signal/Dialogs.kt`): use `SignalAlert` for confirmations and `FormDialog` + `FormBody` for anything with fields (scrolls, stays above the keyboard). Don't use Material's `AlertDialog` directly.
 - **Breach report** = `BreachReportScreen` (All / New / To secure). **Welcome** and the launch gate (`StartupScreen`) are full-screen; nothing else may show before the privacy settings load.
 - Cases top: arrange (sort, compact, watchlist row) is a dialog; search shows from four cases on. Home's radar shrinks (never below 300dp) so the cards under it fit.
+
+## Backups carry progress, deletion letters, key tests (added 2026-12-24)
+- **Backups** also hold what was marked done, ticked steps, Clean up choices, "Not mine" targets, the broker checklist (`ProgressStore`, `BProgress`: hashes, a state and a time) and watch alerts. The file version stays 2: older apps skip
+  the new fields. "Import new only" never changes a choice made here; a merge follows the later one. Rows without the stored shape are dropped. NEVER add `OwnAddresses` (it unlocks leaked values), keys or settings.
+- **Deletion letters** (`domain/DeletionRequest`, `ui/cleanup/RequestDialog`): written on the phone from what the user types, nothing saved. Recon sends nothing: `LinkOpener.composeMail` opens the user's mail app (Recon itself is left out of
+  the chooser; in OPSEC mode the letter is copied instead). The user picks the law; never guess where they live. "Find where to send it" searches for the company only.
+- `AccountChoice.ASKED` = a request is out: the account waits (`AccountGroup.waiting`) until a scan no longer finds it. Requests are due again after 30 days, removals after 90 (`CleanupView.due`, shown on Home's tile).
+  Opt-in daily `CleanupReminderWorker` (no network) mentions each due item once; the notification gives a number, never a company name. Its tap uses `IncomingText.ACTION_CLEANUP` -> `ScanController.openPage`.
+- **Test key** (`data/net/KeyCheck`, System → Sources): only on a tap, only free requests, never a paid lookup. Only HTTP 401/403 means a bad key; everything else is "couldn't be tested". No test for LeakCheck and Veriphone (no free check known).
+  Shapes are from the services' docs; HIBP's 401 without a key was seen live, the rest is unverified.
+- Results: the briefing card leaves out the counts and per-module lines the page already shows (`Briefing.modules` is for reports only); its "Start with" row opens the findings it is about.

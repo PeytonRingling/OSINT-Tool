@@ -93,11 +93,11 @@ class ScanController @Inject constructor(
     fun requestLink(url: String) { _pendingLink.value = url }
     fun consumeLink() { _pendingLink.value = null }
 
-    private val _openWatchlist = MutableStateFlow(false)
-    /** A watch alert was tapped. Only opens the page: nothing is looked up. */
-    val openWatchlist: StateFlow<Boolean> = _openWatchlist.asStateFlow()
-    fun requestWatchlist() { _openWatchlist.value = true }
-    fun consumeWatchlist() { _openWatchlist.value = false }
+    private val _openPage = MutableStateFlow<String?>(null)
+    /** The page a tapped notification asks for ("watch", "cleanup"). Only opens it: nothing is looked up. */
+    val openPage: StateFlow<String?> = _openPage.asStateFlow()
+    fun requestPage(route: String) { _openPage.value = route }
+    fun consumePage() { _openPage.value = null }
 
     private var batchJob: Job? = null
     private val _batch = MutableStateFlow(BatchState())

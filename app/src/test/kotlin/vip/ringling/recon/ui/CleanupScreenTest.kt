@@ -77,4 +77,21 @@ class CleanupScreenTest {
         rule.onNodeWithText("Wipe everything").assertExists(); assertEquals(1, done)
         tap("Sources"); rule.onNodeWithText("Username sites").assertExists(); rule.onNodeWithText("Wipe everything").assertDoesNotExist()
     }
+
+    @Test fun theLetterGoesToTheMailAppWithWhatIsKnown() {
+        val sent = mutableListOf<vip.ringling.recon.domain.DeletionRequest>()
+        val start = vip.ringling.recon.domain.DeletionRequest("GitHub", broker = false, username = "jane")
+        rule.setContent { ReconTheme { vip.ringling.recon.ui.cleanup.RequestForm(start, CleanupActions(onMail = { sent += it }), {}) } }
+        tap("California"); tap("Open in mail")
+        assertEquals(vip.ringling.recon.domain.PrivacyLaw.CALIFORNIA, sent.single().law); assertEquals("jane", sent.single().username)
+    }
+
+    @Test fun theDueCountAndReminderSwitchShowOnceSomethingWasAsked() {
+        val on = mutableListOf<Boolean>()
+        val asked = view.copy(brokers = mapOf("spokeo" to vip.ringling.recon.domain.BrokerMark(BrokerState.REQUESTED, 0)))
+        rule.setContent { ReconTheme { CleanupScreen(CleanupUiState(asked), CleanupActions(onReminders = { on += it }), now = 40L * 86_400_000) } }
+        rule.onNodeWithText("1 request to check again").assertIsDisplayed()
+        rule.onNode(androidx.compose.ui.test.hasContentDescription("Clean up reminders")).performClick()
+        assertEquals(listOf(true), on)
+    }
 }

@@ -44,6 +44,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     private val onboardedKey = booleanPreferencesKey("onboarded")
     private val opsecKey = booleanPreferencesKey("opsec")
     private val reminders = booleanPreferencesKey("backup_reminders")
+    private val cleanupKey = booleanPreferencesKey("cleanup_reminders")
     private val partialBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_partial_backup")
     private val lastBackupKey = androidx.datastore.preferences.core.longPreferencesKey("last_backup")
     private val lockDelay = intPreferencesKey("lock_seconds")
@@ -76,6 +77,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
             allowLockedWidget = p[widget] ?: false,
             redactReports = p[redact] ?: true,
             backupReminders = p[reminders] ?: false,
+            cleanupReminders = p[cleanupKey] ?: false,
             lastBackup = p[lastBackupKey] ?: 0L,
             lastPartialBackup = p[partialBackupKey] ?: 0L,
             loaded = true,
@@ -110,6 +112,7 @@ class SettingsRepository @Inject constructor(@ApplicationContext private val con
     suspend fun setOpsec(on: Boolean) = context.store.edit { it[opsecKey] = on }
     suspend fun setLockSeconds(value: Int) = context.store.edit { it[lockDelay] = value }
     suspend fun setReminders(on: Boolean) = context.store.edit { it[reminders] = on }
+    suspend fun setCleanupReminders(on: Boolean) = context.store.edit { it[cleanupKey] = on }
     suspend fun recordBackup(partial: Boolean) = context.store.edit { it[if (partial) partialBackupKey else lastBackupKey] = System.currentTimeMillis() }
     suspend fun setWidget(value: Boolean) = context.store.edit { it[widget] = value }
     suspend fun setRedaction(value: Boolean) = context.store.edit { it[redact] = value }
