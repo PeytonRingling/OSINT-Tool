@@ -730,7 +730,7 @@
    "url": "https://{u}.donatik.ua/",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "Донатік</title>",
+   "foundMsg": " - donatik</title>",
    "category": "finance",
    "absentCodes": [
     500
@@ -2329,7 +2329,8 @@
    "confidence": "MEDIUM",
    "foundMsg": "og:title",
    "category": "hobby",
-   "known": "razzyaurealis"
+   "known": "razzyaurealis",
+   "disabled": "refsheet.net answers 404 for every page, its home page included: the site is gone (checked 2026-12-24)"
   },
   {
    "name": "resumes_actorsaccess",
@@ -2459,10 +2460,10 @@
    "url": "https://sepiasearch.org/api/v1/search/video-channels?search=%22{u}%22&start=0&count=10",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "\"data\":[{",
+   "foundMsg": "\"name\":\"{u}\"",
    "category": "video",
    "profileUrl": "https://sepiasearch.org/search?search=%22{u}%22&page=1&resultType=channels",
-   "known": "sustainable_sailing"
+   "known": "t_mattei"
   },
   {
    "name": "SFD",
@@ -3225,7 +3226,7 @@
    "url": "https://topwar.ru/user/{u}/",
    "method": "message",
    "confidence": "MEDIUM",
-   "foundMsg": "class=\"puser-info\"",
+   "foundMsg": "property=\"og:title\" content=\"{u}\"",
    "category": "hobby",
    "known": "Cympak"
   }
