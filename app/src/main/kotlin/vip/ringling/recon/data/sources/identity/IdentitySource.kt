@@ -231,6 +231,8 @@ class IdentitySource @Inject constructor(
             val res = when {
                 challenged -> Probe.Inconclusive("bot challenge")
                 code in absentCodes -> Probe.Absent
+                // AWS WAF's bot challenge: an empty 202. It says nothing about the account.
+                code == 202 && head.isBlank() -> Probe.Inconclusive("bot challenge")
                 code == 429 || code == 406 -> Probe.Inconclusive("rate-limited")
                 code == 403 || code == 401 -> Probe.Inconclusive("blocked")
                 code !in 200..299 -> Probe.Inconclusive("HTTP $code")
