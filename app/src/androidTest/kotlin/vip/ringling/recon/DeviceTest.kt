@@ -52,6 +52,18 @@ class DeviceTest {
         compose.onNodeWithText("Private record").assertExists()
     }
 
+    @Test fun phoneCheckReadsTheRealDevice() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val facts = runBlocking { vip.ringling.recon.data.phone.PhoneInspector(instrumentation.targetContext).read() }
+        assertTrue("sees more than the apps with an icon", facts.apps.count { it.system } > 50)
+        assertTrue("the tests run over USB debugging", facts.usbDebugging)
+        assertTrue(facts.patch, facts.patch.matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
+        // The test package itself: installed by a computer, no icon.
+        val own = facts.apps.single { it.id == instrumentation.context.packageName }
+        assertTrue(!own.system && !own.fromStore && !own.hasIcon)
+        assertTrue(facts.apps.none { it.id == instrumentation.targetContext.packageName })
+    }
+
     @Test fun encryptedRestoreThroughDocumentResult() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

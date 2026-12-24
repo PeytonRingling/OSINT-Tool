@@ -164,7 +164,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
 
     @Test fun radar_idle() = shot("01_radar_idle") { expanded, pad ->
-        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan), toCleanUp = 14, leakedKinds = 9)
+        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan), status = vip.ringling.recon.ui.radar.HomeStatus(leakedKinds = 9, toCleanUp = 14, watching = 3, newAlerts = 1, phoneOpen = 2))
     }
 
     @Test fun radar_typing() = shot("02_radar_typing") { expanded, pad ->
@@ -673,6 +673,26 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             vip.ringling.recon.ui.signal.SubHeader("Lab", "Clean a photo", {})
             vip.ringling.recon.ui.lab.PhotoToolContent(vip.ringling.recon.ui.lab.PhotoState.Ready(photo), {}, {}, {})
         }
+    }
+
+    private val phoneApps = listOf(
+        vip.ringling.recon.domain.PhoneApp("com.example.service", "System Service", fromStore = false, hasIcon = false, grants = setOf(vip.ringling.recon.domain.Grant.BACKGROUND_LOCATION, vip.ringling.recon.domain.Grant.MICROPHONE, vip.ringling.recon.domain.Grant.SMS), reads = setOf(vip.ringling.recon.domain.Power.SCREEN)),
+        vip.ringling.recon.domain.PhoneApp("com.example.watch", "Example Watch", grants = setOf(vip.ringling.recon.domain.Grant.CONTACTS, vip.ringling.recon.domain.Grant.LOCATION), reads = setOf(vip.ringling.recon.domain.Power.NOTIFICATIONS)),
+        vip.ringling.recon.domain.PhoneApp("com.example.maps", "Example Maps", grants = setOf(vip.ringling.recon.domain.Grant.LOCATION, vip.ringling.recon.domain.Grant.MICROPHONE)),
+        vip.ringling.recon.domain.PhoneApp("com.example.chat", "Example Chat", grants = setOf(vip.ringling.recon.domain.Grant.CAMERA, vip.ringling.recon.domain.Grant.MICROPHONE, vip.ringling.recon.domain.Grant.CONTACTS)),
+        vip.ringling.recon.domain.PhoneApp("com.adobe.reader", "Adobe Acrobat"),
+    )
+
+    private fun phoneReport(apps: List<vip.ringling.recon.domain.PhoneApp>, seen: Set<String>?) =
+        vip.ringling.recon.domain.PhoneCheck.report(vip.ringling.recon.domain.PhoneFacts(true, "2025-06-05", false, apps), emptySet(), seen, java.time.LocalDate.of(2025, 10, 9)) { a, _ -> a }
+
+    @Test fun phone_checkup() = shot("21_phone_checkup", tab = null) { _, pad ->
+        vip.ringling.recon.ui.phone.PhoneScreen(vip.ringling.recon.ui.phone.PhoneUiState(phoneReport(phoneApps, setOf("com.example.watch"))), vip.ringling.recon.ui.phone.PhoneActions(), {}, contentPadding = pad)
+    }
+
+    @Test fun phone_checkup_clear() = shot("21b_phone_apps", tab = null) { _, pad ->
+        val list = vip.ringling.recon.data.BreachFeedRepository.parse(vip.ringling.recon.data.fixture("hibp_samples.json"))
+        vip.ringling.recon.ui.phone.PhoneScreen(vip.ringling.recon.ui.phone.PhoneUiState(phoneReport(phoneApps.drop(2), null), breaches = vip.ringling.recon.ui.phone.AppBreaches.Ready(vip.ringling.recon.domain.PhoneCheck.breached(phoneApps, list))), vip.ringling.recon.ui.phone.PhoneActions(), {}, contentPadding = pad)
     }
 
     @Test fun guides() = shot("20_guides", tab = null) { _, pad ->

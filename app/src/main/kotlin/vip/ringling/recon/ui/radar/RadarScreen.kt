@@ -32,7 +32,10 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.NewReleases
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material.icons.outlined.PhoneAndroid
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Badge
@@ -85,6 +88,10 @@ data class RadarActions(
     val onPlan: () -> Unit = {},
     val onCleanup: () -> Unit = {},
     val onKnown: () -> Unit = {},
+    val onWatch: () -> Unit = {},
+    val onPhone: () -> Unit = {},
+    val onPasswords: () -> Unit = {},
+    val onGuides: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
     val onSeveral: () -> Unit = {},
@@ -105,9 +112,7 @@ fun RadarScreen(
     storage: vip.ringling.recon.data.PrivacyCheck.StorageWarning? = null,
     /** Null while the saved scans are still being read. */
     standing: Standing? = null,
-    toCleanUp: Int = 0,
-    cleanupDue: Int = 0,
-    leakedKinds: Int = 0,
+    status: HomeStatus = HomeStatus(),
 ) {
     val sig = ReconTheme.signal
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.08f), androidx.compose.ui.graphics.Color.Transparent), radius = 900f))) {
@@ -125,7 +130,7 @@ fun RadarScreen(
                     TargetDock(state, actions)
                     standing?.let { StandingCard(it, actions.onPlan) }
                     ActionButtons(actions)
-                    Tiles(leakedKinds, toCleanUp, cleanupDue, actions)
+                    Tiles(status, actions)
                     SignalLabel("Recent targets", Modifier.padding(top = 6.dp, start = 2.dp))
                     state.targets.take(8).forEach { RecentRow(it, actions.onTarget) }
                 }
@@ -136,9 +141,9 @@ fun RadarScreen(
             Column(Modifier.fillMaxSize().padding(top = contentPadding.calculateTopPadding(), bottom = if (imeOpen) 8.dp else contentPadding.calculateBottomPadding() + 16.dp)) {
                 storage?.let { StorageBanner(it, actions.onStorageDetails, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                 androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f)) {
-                // The radar gives up some height so the cards under it fit; on a short screen the page scrolls. The keyboard doesn't resize it.
+                // The radar gives up its height so the cards under it fit; on a short screen the page scrolls. The keyboard doesn't resize it.
                 val full = maxWidth * (412f / 390f)
-                val fitting = (maxHeight - if (standing == null) 200.dp else 300.dp).coerceIn(minOf(300.dp, full), full)
+                val fitting = (maxHeight - CARDS).coerceIn(minOf(210.dp, full), full)
                 var radarHeight by remember { mutableStateOf(fitting) }
                 if (!imeOpen) radarHeight = fitting
                 Column(Modifier.verticalScroll(rememberScrollState())) {
@@ -147,7 +152,7 @@ fun RadarScreen(
                     Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         standing?.let { StandingCard(it, actions.onPlan) }
                         ActionButtons(actions)
-                        Tiles(leakedKinds, toCleanUp, cleanupDue, actions)
+                        Tiles(status, actions)
                     }
                 }
                 }
@@ -270,29 +275,42 @@ private fun StandingCard(standing: Standing, onPlan: () -> Unit) {
     }
 }
 
-/** The two pages built from every saved scan. */
+/** Every page about the user's own safety, always in the same place. A tile lights up when there is something to do. */
 @Composable
-private fun Tiles(leaked: Int, toCleanUp: Int, due: Int, actions: RadarActions) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Tile(Icons.Outlined.Visibility, "What\u2019s out there", when (leaked) { 0 -> "Leaked details"; 1 -> "1 kind leaked"; else -> "$leaked kinds leaked" }, actions.onKnown, Modifier.weight(1f))
-        Tile(Icons.Outlined.CleaningServices, "Clean up", if (due > 0) "$due to check again" else when (toCleanUp) { 0 -> "Old accounts"; 1 -> "1 to review"; else -> "$toCleanUp to review" }, actions.onCleanup, Modifier.weight(1f))
-    }
+private fun Tiles(s: HomeStatus, a: RadarActions) {
+    SignalLabel("Stay safe", Modifier.padding(top = 6.dp, start = 2.dp))
+    fun review(n: Int) = "$n to review"
+    val tiles = listOf(
+        TileState(Icons.Outlined.Visibility, "What\u2019s out there", when (s.leakedKinds) { 0 -> "Leaked details"; 1 -> "1 kind leaked"; else -> "${s.leakedKinds} kinds leaked" }, false, a.onKnown),
+        TileState(Icons.Outlined.CleaningServices, "Clean up", if (s.cleanupDue > 0) "${s.cleanupDue} to check again" else if (s.toCleanUp > 0) review(s.toCleanUp) else "Old accounts", s.cleanupDue > 0, a.onCleanup),
+        TileState(Icons.Outlined.PhoneAndroid, "Phone check-up", when (s.phoneOpen) { null -> "Not checked yet"; 0 -> "All clear"; else -> review(s.phoneOpen) }, s.phoneOpen == null || s.phoneOpen > 0, a.onPhone),
+        TileState(Icons.Outlined.Notifications, "Watchlist", when { s.newAlerts == 1 -> "1 new alert"; s.newAlerts > 1 -> "${s.newAlerts} new alerts"; s.watching > 0 -> "${s.watching} watched"; else -> "Daily checks" }, s.newAlerts > 0, a.onWatch),
+        TileState(Icons.Outlined.NewReleases, "Breach feed", "Latest leaks", false, a.onBreaches),
+        TileState(Icons.Outlined.Key, "Passwords", "Leaked or reused", false, a.onPasswords),
+    )
+    tiles.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { pair.forEach { Tile(it, Modifier.weight(1f)) } } }
+    vip.ringling.recon.ui.guides.GuideRow("Something went wrong?", "Scammed, hacked or leaked: what to do now", a.onGuides)
 }
 
+private class TileState(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val detail: String, val lit: Boolean, val onClick: () -> Unit)
+
 @Composable
-private fun Tile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+private fun Tile(t: TileState, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
     val type = androidx.compose.material3.MaterialTheme.typography
     HairPanel(modifier) {
-        Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+        Row(Modifier.fillMaxWidth().clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = t.onClick).heightIn(min = 56.dp).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(t.icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
             Column {
-                Text(title, color = sig.text, style = type.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
-                Text(detail, color = sig.muted, style = type.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(t.title, color = sig.text, style = type.titleSmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Text(t.detail, color = if (t.lit) sig.signal else sig.muted, style = type.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
         }
     }
 }
+
+/** Height of everything under the radar on a phone. */
+private val CARDS = 480.dp
 
 @Composable
 private fun ActionButtons(actions: RadarActions) {
@@ -301,7 +319,6 @@ private fun ActionButtons(actions: RadarActions) {
         QuickAction("Address", "Address search", Icons.Outlined.Home, actions.onAddress, Modifier.weight(1f))
         QuickAction("Photo", "Photo metadata", Icons.Outlined.Image, actions.onPhoto, Modifier.weight(1f))
         QuickAction("List", "Scan several targets", Icons.AutoMirrored.Outlined.PlaylistAdd, actions.onSeveral, Modifier.weight(1f))
-        QuickAction("Breaches", "Breach feed", Icons.Outlined.NewReleases, actions.onBreaches, Modifier.weight(1f))
     }
 }
 
