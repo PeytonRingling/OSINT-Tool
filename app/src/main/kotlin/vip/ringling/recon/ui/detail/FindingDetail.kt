@@ -88,6 +88,8 @@ fun FindingDetail(
     contentPadding: PaddingValues = PaddingValues(),
     handled: Boolean = false,
     doneSteps: Set<String> = emptySet(),
+    /** "Show what leaked", for breach findings of an e-mail scan. */
+    reveal: (@Composable () -> Unit)? = null,
 ) {
     val cs = MaterialTheme.colorScheme
     val isBreach = finding.isBreachRecord()
@@ -155,6 +157,7 @@ fun FindingDetail(
                 }
             }
         }
+        reveal?.let { item(key = "reveal") { it() } }
         if (isBreach) breachSections(finding, actions, doneSteps) else item {
             DetailText(finding.detail, Modifier.padding(horizontal = 8.dp))
         }

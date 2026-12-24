@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import vip.ringling.recon.data.HistoryRepository
 import kotlinx.coroutines.launch
@@ -23,6 +24,7 @@ import vip.ringling.recon.domain.GeoPoint
 import vip.ringling.recon.data.settings.AppSettings
 import vip.ringling.recon.data.settings.SettingsRepository
 import vip.ringling.recon.domain.Finding
+import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.ScanRecord
 
 @HiltViewModel
@@ -90,19 +92,25 @@ class DetailViewModel @Inject constructor(
     fun setStep(f: Finding, index: Int, done: Boolean, total: Int) { viewModelScope.launch { handledRepo.setStep(f, index, done, total) } }
     /** Set when the finding was opened from a saved scan. Finding ids repeat across scans ("DOMAIN-rdap"), so the id alone could show another target's data. */
     private val recordId: String? = handle["record"]
-    val finding: StateFlow<Finding?> = flow {
-        if (recordId != null) { emit(history.find(recordId)?.findings?.firstOrNull { it.id == id }); return@flow }
-        var shown: Finding? = null
+    /** The finding with the scan target it belongs to. */
+    private val shownWithInput: kotlinx.coroutines.flow.Flow<Pair<Finding, ScanInput>?> = flow {
+        fun pick(r: ScanRecord?) = r?.findings?.firstOrNull { it.id == id }?.let { it to r.input }
+        if (recordId != null) { emit(pick(history.find(recordId))); return@flow }
+        var shown: Pair<Finding, ScanInput>? = null
         controller.session.collect { s ->
             shown = when {
-                s != null -> s.findings.firstOrNull { it.id == id } ?: shown
+                s != null -> s.findings.firstOrNull { it.id == id }?.let { it to s.input } ?: shown
                 // The app was restarted on this screen: the scan it came from is the newest saved one.
-                shown == null -> history.records.first().firstOrNull()?.findings?.firstOrNull { it.id == id }
+                shown == null -> pick(history.records.first().firstOrNull())
                 else -> null
             }
             emit(shown)
         }
-    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    }
+    val finding: StateFlow<Finding?> = shownWithInput.map { it?.first }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+    /** The address whose leaked values this finding can open, see [vip.ringling.recon.ui.detail.revealTarget]. */
+    val revealTarget: StateFlow<String?> = shownWithInput.map { p -> p?.let { vip.ringling.recon.ui.detail.revealTarget(it.first, it.second) } }
+        .flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 }
 
 @HiltViewModel

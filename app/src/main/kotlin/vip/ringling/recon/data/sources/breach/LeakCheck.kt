@@ -55,16 +55,30 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
     /** Keyed v2 API when [apiKey] is set, otherwise the limited public endpoint (email only). */
     suspend fun lookup(query: String, type: InputType, apiKey: String?): LeakCheckResult {
         return if (apiKey != null) {
-            val q = URLEncoder.encode(query, "UTF-8")
-            val kind = when (type) { InputType.EMAIL -> "email"; InputType.PHONE -> "phone"; else -> "username" }
-            val req = Request.Builder().url("$apiUrl/query/$q?type=$kind").header("X-API-Key", apiKey).header("Accept", "application/json").build()
-            parseV2(fetch(req), ScanInput(query, type)).also { r -> r.quota?.let { vip.ringling.recon.data.net.QuotaMeter.shared.reportRemaining(vip.ringling.recon.data.net.Metered.LEAKCHECK, it) } }
+            parseV2(fetch(keyed(query, type, apiKey)), ScanInput(query, type)).also { r -> r.quota?.let { vip.ringling.recon.data.net.QuotaMeter.shared.reportRemaining(vip.ringling.recon.data.net.Metered.LEAKCHECK, it) } }
         } else {
             // The public endpoint auto-detects the type; it rejects "+" so phones go digits-only.
             val q = URLEncoder.encode(if (type == InputType.PHONE) query.filter(Char::isDigit) else query, "UTF-8")
             val req = Request.Builder().url("$publicUrl?check=$q").header("Accept", "application/json").build()
             parsePublic(fetch(req))
         }
+    }
+
+    private fun keyed(query: String, type: InputType, apiKey: String): Request {
+        val q = URLEncoder.encode(query, "UTF-8")
+        val kind = when (type) { InputType.EMAIL -> "email"; InputType.PHONE -> "phone"; else -> "username" }
+        return Request.Builder().url("$apiUrl/query/$q?type=$kind").header("X-API-Key", apiKey).header("Accept", "application/json").build()
+    }
+
+    /**
+     * The leaked values for [email]. Only [vip.ringling.recon.ui.detail.LeakRevealViewModel] calls this, for an address the user marked as their own:
+     * the result is shown and dropped, and must never become part of a Finding (those are saved, exported and shared).
+     */
+    suspend fun reveal(email: String, apiKey: String): List<RevealedLeak> {
+        val body = fetch(keyed(email.trim(), InputType.EMAIL, apiKey))
+        // The quota is reported before anything else can fail: the query has been spent either way.
+        LeakReveal.quota(body)?.let { vip.ringling.recon.data.net.QuotaMeter.shared.reportRemaining(vip.ringling.recon.data.net.Metered.LEAKCHECK, it) }
+        return LeakReveal.parse(body, email)
     }
 
     private suspend fun fetch(req: Request): String = http.execute(req) { r ->
