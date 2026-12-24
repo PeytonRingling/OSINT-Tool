@@ -147,10 +147,10 @@ private fun Stat(label: String, value: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun Divider() { Box(Modifier.fillMaxWidth().height(1.dp).background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.07f))) }
+internal fun Divider() { Box(Modifier.fillMaxWidth().height(1.dp).background(ReconTheme.signal.hairline)) }
 
 @Composable
-private fun Section(title: String, trailing: String?, content: @Composable () -> Unit) {
+internal fun Section(title: String, trailing: String?, content: @Composable () -> Unit) {
     HairPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(horizontal = 14.dp).padding(top = 12.dp, bottom = 4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); trailing?.let { SignalLabel(it) } }
