@@ -114,6 +114,25 @@ class IdentityTest {
         }
     }
 
+    @Test fun emptyAcceptedAnswerIsABotWallNotAMissingAccount() = runTest {
+        val (srv, _) = server(
+            "/waf/" to { MockResponse().setResponseCode(202) },
+            "/ok/" to { MockResponse().setResponseCode(202).setBody("ABOUT ME") },
+        )
+        srv.use {
+            val base = srv.url("/").toString().trimEnd('/')
+            val list = listOf(
+                Site("Waf", "$base/waf/{u}", Method.message, foundMsg = "ABOUT ME"),
+                Site("WafStatus", "$base/waf/s/{u}", Method.status),
+                Site("Ok", "$base/ok/{u}", Method.message, foundMsg = "ABOUT ME"),
+            )
+            val hits = IdentitySource(Http(), srv.endpoints(), { list }).also { it.limiter = RateLimiter(3, 0) }.collect(ScanInput("ghost", InputType.USERNAME))
+            val s = hits.single { it.id == "IDENTITY-summary" }
+            assertTrue("1 found, 0 not found" in s.detail && "2 inconclusive" in s.detail, s.detail)
+            assertTrue("Waf (bot challenge)" in s.raw && "WafStatus (bot challenge)" in s.raw, s.raw)
+        }
+    }
+
     @Test fun disabledSitesAreNeverProbed() = runTest {
         val (srv, router) = server("/s/ok/" to { MockResponse().setResponseCode(200).setBody("profile") })
         srv.use {

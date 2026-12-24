@@ -32,6 +32,7 @@ def state(site, name):
     low = body.lower()
     if body and any(m in low for m in MARKERS) and len(body) < 20000: return "err"
     if code in set([404, 410] + site.get("absentCodes", [])): return "absent"
+    if code == 202 and not body.strip(): return "err"  # AWS WAF bot challenge, same as in IdentitySource.probe
     if code in (401, 403, 406, 429) or not 200 <= code < 300: return "err"
     if site.get("foundMsg"): return "found" if site["foundMsg"].replace("{u}", name).lower() in low else "absent"
     if site.get("method") == "message": return "absent" if site.get("errorMsg") and site["errorMsg"].lower() in low else "found"
