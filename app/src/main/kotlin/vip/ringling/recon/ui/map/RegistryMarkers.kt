@@ -68,7 +68,7 @@ internal fun spreadTargets(origin: Offset, count: Int, step: Float, width: Float
 
 @Composable
 internal fun RegistryMarkers(
-    pins: List<MapPin>, selectedId: String?, onPick: (MapPin) -> Unit,
+    pins: List<MapPin>, zoom: Double, selectedId: String?, onPick: (MapPin) -> Unit,
     width: Float, height: Float, top: Float, project: (MapPin) -> Offset,
 ) {
     val spacing = with(LocalDensity.current) { 48.dp.toPx() }
@@ -77,14 +77,16 @@ internal fun RegistryMarkers(
     var spread by remember(mode) { mutableStateOf(emptyList<String>()) }
     val sig = ReconTheme.signal
     val points = pins.associate { it.id to project(it) }
-    val active = spread.mapNotNull(pins.associateBy { it.id }::get)
+    val byId = remember(pins) { pins.associateBy { it.id } }
+    val active = spread.mapNotNull(byId::get)
     val origin = active.firstOrNull()?.let { points.getValue(it.id) }
     val targets = if (origin == null) emptyList() else spreadTargets(origin, active.size, spacing, width, height, top)
     // Collapse on a camera move, including zooming apart previously coincident pins.
     LaunchedEffect(points, width, height) { spread = emptyList() }
     val progress by animateFloatAsState(if (targets.isEmpty()) 0f else 1f, tween(190), label = "Spread pins")
-    val groups = if (mode == PinMode.GROUPED) markerGroups(pins, spacing, project)
-        else pins.map { MarkerGroup(points.getValue(it.id), mutableListOf(it)) }
+    // Which pins belong together depends on the zoom only; panning just moves the anchors.
+    val members = remember(pins, zoom, mode, spacing) { if (mode == PinMode.GROUPED) markerGroups(pins, spacing, project).map { it.members } else pins.map { mutableListOf(it) } }
+    val groups = members.map { MarkerGroup(points.getValue(it.first().id), it) }.filterNot { offScreen(it.anchor, width, height, spacing / 2) }
     fun choose(pin: MapPin) {
         spread = emptyList()
         onPick(pin)
@@ -93,7 +95,7 @@ internal fun RegistryMarkers(
         val pin = group.members.first()
         if (targets.isNotEmpty() && pin.id in spread) continue
         val selected = group.members.any { it.id == selectedId }
-        PinDot(group.anchor, pin, group.members.size, selected, targets.isNotEmpty() || (!selected && selectedId != null)) {
+        key(pin.id) { PinDot(group.anchor, pin, group.members.size, selected, targets.isNotEmpty() || (!selected && selectedId != null)) {
             val nearby = if (mode == PinMode.SMART) listOf(pin) + pins.filter {
                 it.id != pin.id && (points.getValue(it.id) - group.anchor).getDistanceSquared() < spacing * spacing
             } else group.members
@@ -103,7 +105,7 @@ internal fun RegistryMarkers(
                     spread = nearby.map { it.id }
                 else -> chooser = nearby.map { it.id }.toSet()
             }
-        }
+        } }
     }
     if (targets.isNotEmpty()) {
         val ends = active.mapIndexed { i, pin ->

@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.geometry.isSpecified
 import androidx.compose.ui.input.pointer.positionChanged
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
@@ -115,7 +114,7 @@ fun TileMap(
     val layer = LocalMapLayer.current
     val satellite = layer.satellite
     val light = LocalLight.current.let { if (satellite) it.satellite else it.street }
-    val dark = isSystemInDarkTheme() || cs.background.red < 0.2f
+    val dark = cs.background.red < 0.2f // the app's own theme, which can differ from the system's
     BoxWithConstraints(modifier.clip(clipShape).background(cs.surfaceContainerHigh)) {
         val density = LocalDensity.current
         val wPx = with(density) { maxWidth.toPx() }.toDouble()
@@ -246,8 +245,11 @@ fun TileMap(
                 }
             }
             fun screen(p: GeoPoint) = Offset((Geo.worldX(p.lng, zoom) - cx + wPx / 2).toFloat(), (Geo.worldY(p.lat, zoom) - cy + hPx / 2).toFloat())
+            val edge = with(density) { 24.dp.toPx() }
             if (!registryMarkers) pins.forEach { p ->
                 val o = screen(p.geo)
+                if (offScreen(o, wPx.toFloat(), hPx.toFloat(), edge)) return@forEach
+                androidx.compose.runtime.key(p.id) {
                 val selected = p.id == selectedId
                 val size = if (selected) 34.dp else if (p.approximate) 16.dp else if (pins.size > 25) 18.dp else 26.dp
                 val half = with(density) { size.roundToPx() / 2 }
@@ -258,6 +260,7 @@ fun TileMap(
                         .clickable(onClickLabel = "Open ${p.label}") { onPinClick(p) }
                         .semantics { contentDescription = "Pin: ${p.label}" + if (p.approximate) " (approximate location)" else "" },
                 )
+                }
             }
             me?.let { m ->
                 // Magenta: no registrant pin is magenta (they are azure / coral / mint), so "you" can never be mistaken for a record.
@@ -272,7 +275,7 @@ fun TileMap(
                     Box(Modifier.size(22.dp).clip(CircleShape).background(Color.White).padding(3.dp).clip(CircleShape).background(YOU_COLOR))
                 }
             }
-            if (registryMarkers) RegistryMarkers(pins, selectedId, onPinClick, wPx.toFloat(), hPx.toFloat(), with(density) { controlsPadding.calculateTopPadding().toPx() }) { screen(it.geo) }
+            if (registryMarkers) RegistryMarkers(pins, zoom, selectedId, onPinClick, wPx.toFloat(), hPx.toFloat(), with(density) { controlsPadding.calculateTopPadding().toPx() }) { screen(it.geo) }
         }
         val btn = IconButtonDefaults.filledTonalIconButtonColors(containerColor = cs.surface.copy(alpha = 0.88f), contentColor = cs.onSurface)
         // Lay out the touch targets together. Independent top/center anchors overlap with insets.
@@ -297,5 +300,8 @@ fun TileMap(
         )
     }
 }
+
+/** True when a marker reaching [edge] px around [o] would not touch the viewport, so it needn't be composed at all. */
+internal fun offScreen(o: Offset, w: Float, h: Float, edge: Float) = o.x < -edge || o.y < -edge || o.x > w + edge || o.y > h + edge
 
 private fun Modifier.offset(x: Int, y: Int) = this.offset { IntOffset(x, y) }

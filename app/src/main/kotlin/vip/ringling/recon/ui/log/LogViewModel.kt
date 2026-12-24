@@ -4,11 +4,13 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import vip.ringling.recon.data.HistoryRepository
@@ -40,7 +42,7 @@ class LogViewModel @Inject constructor(
 ) : ViewModel() {
     private val mode = MutableStateFlow(LogMode.BY_TARGET)
 
-    init { viewModelScope.launch { snapshots.backfill(history.records.let { f -> f.first() }) } }
+    init { viewModelScope.launch { snapshots.backfill(history) } }
 
     private var backup: Pair<List<vip.ringling.recon.domain.ScanRecord>, List<ScanSnapshot>>? = null
     private val undo = MutableStateFlow(0)
@@ -48,7 +50,7 @@ class LogViewModel @Inject constructor(
     val state: StateFlow<LogUiState> = combine(snapshots.snapshots, mode, undo, history.records, handled.handled) { snaps, m, u, recs, hand ->
         val checkup = vip.ringling.recon.domain.CheckupBuilder.build(recs) { f -> vip.ringling.recon.data.HandledRepository.keyOf(f) in hand }
         LogUiState(LogMath.targets(snaps), snaps.sortedByDescending { it.ts }, m, undoCount = if (snaps.isEmpty()) u else 0, now = System.currentTimeMillis(), checkup = checkup)
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogUiState())
+    }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), LogUiState())
 
     fun setMode(m: LogMode) { mode.value = m }
 
@@ -60,6 +62,7 @@ class LogViewModel @Inject constructor(
 
     fun clearAll() = viewModelScope.launch {
         val recs = history.records.first(); val snaps = snapshots.snapshots.first()
+        if (recs.isEmpty() && snaps.isEmpty()) return@launch // a second tap must not replace the undo copy with nothing
         backup = recs to snaps
         history.clear(); snapshots.clear(); undo.value = snaps.size
     }

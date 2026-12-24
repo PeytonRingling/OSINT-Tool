@@ -51,6 +51,7 @@ fun ResultsRoute(
     )
     val tabletop = vip.ringling.recon.ui.signal.LocalTabletop.current
     when {
+        st.input == null -> if (st.loaded) MissingScan(onBack, pad)
         st.input?.type == InputType.PERSON -> PersonScreen(st, actions, contentPadding = pad)
         st.input?.type == InputType.ZIP || st.input?.type == InputType.ADDRESS -> AreaScreen(st, actions, contentPadding = pad, split = wide && !tabletop)
         wide && tabletop -> androidx.compose.foundation.layout.Column(Modifier.fillMaxSize()) {
@@ -60,6 +61,21 @@ fun ResultsRoute(
         wide -> ExposureWide(st, actions, pad)
         showFindings -> { BackHandler { showFindings = false }; FindingsList(st, actions, contentPadding = pad, onBack = { showFindings = false }) }
         else -> ExposureScreen(st, actions, contentPadding = pad)
+    }
+}
+
+/** Shown when there is no scan behind this screen: never an empty exposure map, which would read as "clean". */
+@Composable
+private fun MissingScan(onBack: () -> Unit, pad: PaddingValues) {
+    val sig = vip.ringling.recon.ui.theme.ReconTheme.signal
+    androidx.compose.foundation.layout.Column(
+        Modifier.fillMaxSize().padding(pad).padding(24.dp),
+        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(14.dp, androidx.compose.ui.Alignment.CenterVertically),
+        horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
+    ) {
+        androidx.compose.material3.Text("This scan is no longer available", color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleMedium)
+        androidx.compose.material3.Text("It was deleted, or its results were never saved. Run the search again to see current results.", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium)
+        vip.ringling.recon.ui.signal.SignalButton("Back", onBack, filled = true)
     }
 }
 

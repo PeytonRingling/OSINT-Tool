@@ -37,12 +37,12 @@ fun diffLabel(d: ScanDiff): String = when {
 
 fun diffTone(d: ScanDiff) = when { d.failed -> Tone.MUTED; (d.delta ?: 0) > 0 -> Tone.ALERT; (d.delta ?: 0) < 0 -> Tone.SAFE; else -> Tone.INFO }
 
-/** Progress while "Re-scan all" runs, then one row per target: score change and the titles of anything new. */
+/** Progress while "Re-scan all" runs (swiping it away only hides it; Stop is what stops the scans), then one row per target: score change and the titles of anything new. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RescanSheet(state: BatchState, onClose: () -> Unit, onCancel: () -> Unit) {
+fun RescanSheet(state: BatchState, onClose: () -> Unit, onCancel: () -> Unit, onHide: () -> Unit = onClose) {
     val sig = ReconTheme.signal
-    ModalBottomSheet(onDismissRequest = { if (state.running) onCancel() else onClose() }, containerColor = sig.panel) {
+    ModalBottomSheet(onDismissRequest = { if (state.running) onHide() else onClose() }, containerColor = sig.panel) {
         Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             SignalLabel(if (state.running) "Re-scanning ${state.done + 1} of ${state.total}" else "Re-scan complete")
             if (state.running) {

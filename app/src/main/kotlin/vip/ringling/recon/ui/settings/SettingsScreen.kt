@@ -35,6 +35,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
@@ -265,16 +266,20 @@ private fun PrivacyCheckPanel(state: SettingsUiState, a: SettingsActions) {
 @Composable
 private fun ProxyField(label: String, value: String, type: KeyboardType, onChange: (String) -> Unit) {
     val sig = ReconTheme.signal
+    // What is typed lives here; the saved value arrives late and would otherwise overwrite newer keystrokes (or refill a cleared port).
+    var text by remember { mutableStateOf(value) }
+    var focused by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(value, focused) { if (!focused) text = value }
     Row(
         Modifier.fillMaxWidth().heightIn(min = 52.dp).background(sig.panel, androidx.compose.foundation.shape.RoundedCornerShape(10.dp)).padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         SignalLabel(label, Modifier.width(44.dp), small = true)
         androidx.compose.foundation.text.BasicTextField(
-            value = value, onValueChange = onChange, singleLine = true, textStyle = ReconType.value.copy(fontSize = 14.sp, color = sig.text),
+            value = text, onValueChange = { text = it; onChange(it) }, singleLine = true, textStyle = ReconType.value.copy(fontSize = 14.sp, color = sig.text),
             cursorBrush = androidx.compose.ui.graphics.SolidColor(sig.signal),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = type, autoCorrectEnabled = false),
-            modifier = Modifier.weight(1f).semantics { contentDescription = "Proxy $label" },
+            modifier = Modifier.weight(1f).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = "Proxy $label" },
         )
     }
 }
@@ -344,6 +349,14 @@ private fun KeysSection(state: SettingsUiState, a: SettingsActions, initiallyExp
 private fun KeyEditor(id: ApiKeyId, value: String, onChange: (String) -> Unit) {
     val sig = ReconTheme.signal
     var reveal by remember { mutableStateOf(false) }
+    // Typed text is kept in memory and stored once typing pauses, or on leaving: encrypting and saving on every keystroke lagged and could drop characters.
+    var text by remember { mutableStateOf(value) }
+    var saved by remember { mutableStateOf(value) }
+    val save by androidx.compose.runtime.rememberUpdatedState(onChange)
+    fun commit() { if (text != saved) { saved = text; save(text) } }
+    androidx.compose.runtime.LaunchedEffect(value) { if (value != saved) { saved = value; text = value } }
+    androidx.compose.runtime.LaunchedEffect(text) { kotlinx.coroutines.delay(500); commit() }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { commit() } }
     Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(id.hint, color = sig.muted, style = MaterialTheme.typography.bodySmall)
         Row(
@@ -351,9 +364,9 @@ private fun KeyEditor(id: ApiKeyId, value: String, onChange: (String) -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             androidx.compose.foundation.layout.Box(Modifier.weight(1f).padding(vertical = 14.dp)) {
-                if (value.isEmpty()) Text("Paste key", color = sig.muted, style = ReconType.value.copy(fontSize = 14.sp))
+                if (text.isEmpty()) Text("Paste key", color = sig.muted, style = ReconType.value.copy(fontSize = 14.sp))
                 androidx.compose.foundation.text.BasicTextField(
-                    value = value, onValueChange = onChange, singleLine = true, textStyle = ReconType.value.copy(fontSize = 14.sp, color = sig.text),
+                    value = text, onValueChange = { text = it }, singleLine = true, textStyle = ReconType.value.copy(fontSize = 14.sp, color = sig.text),
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(sig.signal),
                     visualTransformation = if (reveal) VisualTransformation.None else PasswordVisualTransformation('•'),
                     keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = KeyboardType.Password, autoCorrectEnabled = false),

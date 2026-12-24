@@ -116,6 +116,9 @@ class CaseDetailViewModel @Inject constructor(
 
     val notebook = repo.notebook(caseId).stateIn(viewModelScope, SharingStarted.WhileSubscribed(0, 0), null)
 
+    /** The entry being written. In memory only, never in saved state. */
+    internal val notebookDraft = androidx.compose.runtime.mutableStateOf<vip.ringling.recon.data.db.NotebookEntry?>(null)
+
     suspend fun saveEntry(entry: vip.ringling.recon.data.db.NotebookEntry): Boolean =
         entry.caseId == caseId && repo.saveEntry(entry)
 

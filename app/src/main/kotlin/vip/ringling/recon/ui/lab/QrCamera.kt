@@ -28,7 +28,8 @@ fun QrCameraScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
     val executor = remember { Executors.newSingleThreadExecutor() }
     val done = remember { AtomicBoolean(false) }
     val providerHolder = remember { arrayOfNulls<ProcessCameraProvider>(1) }
-    DisposableEffect(Unit) { onDispose { runCatching { providerHolder[0]?.unbindAll() }; executor.shutdown() } }
+    val closed = remember { AtomicBoolean(false) }
+    DisposableEffect(Unit) { onDispose { closed.set(true); runCatching { providerHolder[0]?.unbindAll() }; executor.shutdown() } }
     AndroidView(
         modifier = modifier,
         factory = { c ->
@@ -36,6 +37,8 @@ fun QrCameraScanner(onResult: (String) -> Unit, modifier: Modifier = Modifier) {
                 val future = ProcessCameraProvider.getInstance(c)
                 future.addListener({
                     val provider = runCatching { future.get() }.getOrNull() ?: return@addListener
+                    // The camera service answered after the scanner was closed: binding now would leave the camera on with nothing to turn it off.
+                    if (closed.get()) return@addListener
                     providerHolder[0] = provider
                     val preview = Preview.Builder().build().also { it.surfaceProvider = view.surfaceProvider }
                     val analysis = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST).build()

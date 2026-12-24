@@ -208,7 +208,7 @@ private fun TargetRow(st: CaseTargetState, actions: CaseDetailActions) {
 
 @Composable
 private fun NoteInput(onAdd: (String) -> Unit) {
-    var text by remember { mutableStateOf("") }
+    var text by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) { SignalTextField(text, { text = it }, "Add a note…", description = "New note", onGo = { if (text.isNotBlank()) { onAdd(text); text = "" } }) }
         SignalButton("Save", { onAdd(text); text = "" }, enabled = text.isNotBlank(), filled = true)

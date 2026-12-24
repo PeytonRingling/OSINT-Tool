@@ -159,7 +159,7 @@ fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, 
     val fg = if (armed) sig.signal else Color(0xFF6F786C)
     Column(
         modifier.heightIn(min = if (wide) 64.dp else 84.dp).clip(RoundedCornerShape(10.dp))
-            .background(if (armed) sig.signal.copy(alpha = 0.07f) else Color(0xFF0A0D0B))
+            .background(if (armed) sig.signal.copy(alpha = 0.07f) else sig.panel)
             .border(1.dp, if (armed) sig.signal.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Switch, onClickLabel = name, onClick = onClick)
             .semantics { stateDescription = if (armed) "Armed" else "Off"; contentDescription = "$name, $detail" }

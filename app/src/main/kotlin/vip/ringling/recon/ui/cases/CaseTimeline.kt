@@ -146,7 +146,7 @@ private fun TimelineEvent(e: ChangeEvent, now: Long) {
     val tone = e.tone()
     val dot = when (tone) { Tone.ALERT -> sig.alert; Tone.SAFE -> sig.safe; Tone.INFO -> sig.info; else -> sig.muted }
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = "${ago(e.snapshot.ts, now)}, ${e.snapshot.type.label} ${e.snapshot.value}, ${e.tag}. ${e.summary}" },
+        Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min).semantics { contentDescription = "${ago(e.snapshot.ts, now)}, ${e.snapshot.type.label} ${e.snapshot.value}, ${e.tag}. ${e.summary}" },
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.width(11.dp).fillMaxHeight()) {

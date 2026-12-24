@@ -41,14 +41,13 @@ import vip.ringling.recon.ui.ReconActions
 
 /** Cases list (phone). Large screens use [vip.ringling.recon.ui.cases.CasesWorkspace]. */
 @Composable
-fun CasesRoute(pad: PaddingValues, newCaseSignal: Int, onOpen: (String) -> Unit) {
+fun CasesRoute(pad: PaddingValues, newCase: Boolean, onNewCaseShown: () -> Unit, onOpen: (String) -> Unit) {
     val vm: CasesViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
     var showNew by rememberSaveable { mutableStateOf(false) }
     var showWatch by rememberSaveable { mutableStateOf(false) }
     val askNotifications = rememberNotificationRequest()
-    var handledSignal by rememberSaveable { mutableStateOf(newCaseSignal) }
-    LaunchedEffect(newCaseSignal) { if (newCaseSignal != handledSignal) { handledSignal = newCaseSignal; showNew = true } }
+    LaunchedEffect(newCase) { if (newCase) { showNew = true; onNewCaseShown() } }
     if (showNew) NewCaseDialog(onDismiss = { showNew = false }, onCreate = { name -> showNew = false; vm.create(name, null, onOpen) })
     if (showWatch) AddWatchDialog(onDismiss = { showWatch = false }, onAdd = { vm.addWatch(it); askNotifications(); showWatch = false })
     CasesScreen(st, CasesActions(onOpen = { onOpen(it.file.id) }, onNewCase = { showNew = true }, onAddWatch = { showWatch = true }, onRemoveWatch = vm::removeWatch), contentPadding = pad)
@@ -96,8 +95,8 @@ fun CaseDetailRoute(
             },
             onNotebook = { dialog = "notebook" },
             onAddNote = vm::addNote, onDeleteNote = { vm.deleteNote(it.id) },
-            onSaveMarkdown = { actions.saveFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", report().toByteArray()) },
-            onSavePdf = { actions.saveFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover())) },
+            onSaveMarkdown = { actions.buildFile(if (actions.redacted) "recon-summary.md" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.md", { report().toByteArray() }) },
+            onSavePdf = { actions.buildFile(if (actions.redacted) "recon-summary.pdf" else "recon-case-${c.file.name.lowercase().replace(Regex("[^a-z0-9]+"), "-")}-$stamp.pdf", { if (actions.redacted) PdfWriter.fromMarkdown(report()) else PdfWriter.fromMarkdown(report(), cover()) }) },
             onShareSummary = { actions.shareText("Recon case summary", CaseReport.summary(c.file.targets.size, c.events)) },
             onShare = { actions.shareText("Recon case report", report()) },
             onSaveEvidence = { if (!actions.redacted) scope.launch { vm.evidenceZip(report())?.let { (name, zip) -> actions.saveFile(name, zip) } } },
@@ -146,15 +145,14 @@ fun CaseTimelineRoute(pad: PaddingValues, actions: ReconActions, onBack: () -> U
 
 /** Cases on large screens: 280dp list pane + the selected case's canvas (link graph, then Targets/Pivots/Notes/Changes below). Selection lives in the route ("cases/{id}"). */
 @Composable
-fun CasesWorkspace(pad: PaddingValues, newCaseSignal: Int, selectedId: String?, onSelect: (String) -> Unit, detail: @Composable () -> Unit) {
+fun CasesWorkspace(pad: PaddingValues, newCase: Boolean, onNewCaseShown: () -> Unit, selectedId: String?, onSelect: (String) -> Unit, detail: @Composable () -> Unit) {
     val vm: CasesViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
     val sig = ReconTheme.signal
     var showNew by rememberSaveable { mutableStateOf(false) }
     var showWatch by rememberSaveable { mutableStateOf(false) }
     val askNotifications = rememberNotificationRequest()
-    var handledSignal by rememberSaveable { mutableStateOf(newCaseSignal) }
-    LaunchedEffect(newCaseSignal) { if (newCaseSignal != handledSignal) { handledSignal = newCaseSignal; showNew = true } }
+    LaunchedEffect(newCase) { if (newCase) { showNew = true; onNewCaseShown() } }
     if (showNew) NewCaseDialog(onDismiss = { showNew = false }, onCreate = { name -> showNew = false; vm.create(name, null, onSelect) })
     if (showWatch) AddWatchDialog(onDismiss = { showWatch = false }, onAdd = { vm.addWatch(it); askNotifications(); showWatch = false })
     var pane by rememberSaveable { mutableStateOf(280f) }

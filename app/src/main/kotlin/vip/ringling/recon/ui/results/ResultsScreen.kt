@@ -143,17 +143,24 @@ fun ResultsHeader(state: ResultsUiState, actions: ResultsActions, modifier: Modi
 fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), showFindingsButton: Boolean = true) {
     val sig = ReconTheme.signal
     val input = state.input
-    val scored = state.findings.filter { it.scorable }
-    val score = RiskScore.compute(state.findings)
-    val exposed = scored.count { it.severity == Severity.EXPOSED }; val info = scored.count { it.severity == Severity.INFO }
-    val nodes = Exposure.nodes(state.findings, state.statuses.keys)
-    val events = Exposure.timeline(state.findings)
+    // Derived once per change of the findings, not on every recomposition (animations, sheets, streaming statuses).
+    val scored = remember(state.findings) { state.findings.filter { it.scorable } }
+    val score = remember(state.findings) { RiskScore.compute(state.findings) }
+    val exposed = remember(scored) { scored.count { it.severity == Severity.EXPOSED } }; val info = remember(scored) { scored.count { it.severity == Severity.INFO } }
+    val nodes = remember(state.findings, state.statuses.keys) { Exposure.nodes(state.findings, state.statuses.keys) }
+    val events = remember(state.findings) { Exposure.timeline(state.findings) }
+    val handledKeys = remember(scored) { scored.map { vip.ringling.recon.data.HandledRepository.keyOf(it) } }
+    val mailGrade = remember(state.findings, input?.type) { if (input?.type == InputType.DOMAIN) vip.ringling.recon.domain.MailGradeBuilder.compute(state.findings) else null }
+    val briefing = remember(state.findings, input?.type, state.statuses.keys) { if (state.findings.isEmpty()) null else vip.ringling.recon.domain.BriefingBuilder.build(input?.type, state.findings, state.statuses.keys) }
+    val sources = remember(state.findings) { Exposure.breachSources(state.findings) }
+    val breaches = remember(scored) { scored.filter { it.module == ModuleId.BREACH }.sortedBy { if (it.severity == Severity.EXPOSED) 0 else 1 } }
+    val others = remember(scored) { scored.filter { it.module != ModuleId.BREACH }.sortedBy { if (it.severity == Severity.EXPOSED) 0 else 1 } }
     val report = androidx.compose.runtime.remember(state.findings, state.previous) {
         vip.ringling.recon.domain.BreachReports.build(state.findings, state.previous?.findings)
     }
     var intelligence by androidx.compose.runtime.saveable.rememberSaveable(input) { androidx.compose.runtime.mutableStateOf(false) }
     if (intelligence && input != null) BreachDialog(report, input, state, actions) { intelligence = false }
-    val steps = Exposure.fixFirst(state.findings)
+    val steps = remember(state.findings) { Exposure.fixFirst(state.findings) }
     val tone = riskTone(score)
     val leadGraph = androidx.compose.runtime.remember(state.findings, input?.raw) { EntityGraph.build(input?.raw.orEmpty(), state.findings) }
     val since = androidx.compose.runtime.remember(state.previous, state.findings, input?.type) { vip.ringling.recon.domain.SinceLastBuilder.compute(state.previous, input?.type, state.findings) }
@@ -180,7 +187,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item { ResultsHeader(state, actions) }
-            if (state.running) item { LinearProgressIndicator(Modifier.fillMaxWidth(), color = sig.signal, trackColor = sig.ledOff) }
+            if (state.running) item(key = "running") { RunningBar(actions.onStop) }
             item {
                 Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
@@ -189,20 +196,19 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     }
                     Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(bottom = 2.dp)) {
                         Stat(scored.size, "findings", sig.text); Stat(exposed, "exposed", sig.alertText); Stat(info, "info", sig.infoText)
-                        val handledN = scored.count { vip.ringling.recon.data.HandledRepository.keyOf(it) in state.handled }
+                        val handledN = handledKeys.count { it in state.handled }
                         if (handledN > 0) Stat(handledN, "handled", sig.safeText)
                     }
                 }
             }
             item { TickBar(ceil(score / 5.0).toInt().coerceIn(0, 20), tone = tone, modifier = Modifier.padding(top = 2.dp)) }
             if (since != null && !state.running) item(key = "since") { SinceLastCard(since) }
-            val mailGrade = if (input?.type == vip.ringling.recon.domain.InputType.DOMAIN) vip.ringling.recon.domain.MailGradeBuilder.compute(state.findings) else null
             if (mailGrade != null) item(key = "mailgrade") { MailGradeCard(mailGrade) }
-            if (state.findings.isNotEmpty()) item(key = "briefing") { BriefingCard(vip.ringling.recon.domain.BriefingBuilder.build(input?.type, state.findings, state.statuses.keys)) }
+            if (briefing != null) item(key = "briefing") { BriefingCard(briefing) }
             item {
                 BracketPanel(Modifier.fillMaxWidth().height(262.dp)) {
                     OrbitGraph(input?.type?.icon() ?: ModuleId.BREACH.icon(), input?.raw.orEmpty(), nodes, Modifier.fillMaxSize(), onNode = { sheet = SheetFor.Module(it.module, it.label) }, scanning = state.running)
-                    if (showFindingsButton) SignalButton("${state.findings.count { it.module != ModuleId.DORKS && it.scorable }} findings ›", actions.onShowFindings, Modifier.align(Alignment.BottomEnd).padding(10.dp), mono = true)
+                    if (showFindingsButton) SignalButton("${scored.size} findings ›", actions.onShowFindings, Modifier.align(Alignment.BottomEnd).padding(10.dp), mono = true)
                 }
             }
             if (report.events.isNotEmpty() && input != null) item(key = "intelligence") {
@@ -223,7 +229,6 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     }
                 }
             }
-            val sources = Exposure.breachSources(state.findings)
             if (sources.isNotEmpty()) item(key = "sources") {
                 HairPanel(Modifier.fillMaxWidth()) {
                     Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
@@ -252,11 +257,9 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     }
                 }
             }
-            val breaches = scored.filter { it.module == ModuleId.BREACH }.sortedBy { if (it.severity == Severity.EXPOSED) 0 else 1 }
             if (breaches.isNotEmpty()) item(key = "breaches") {
                 FindingGroup("Breaches", "${breaches.size} · tap for details", breaches, state.handled, onOpen = actions.onFinding)
             }
-            val others = scored.filter { it.module != ModuleId.BREACH }.sortedBy { if (it.severity == Severity.EXPOSED) 0 else 1 }
             if (others.isNotEmpty()) item(key = "others") {
                 FindingGroup("Other findings", "${others.size}", others, state.handled, onOpen = actions.onFinding)
             }
@@ -291,6 +294,16 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
     }
 }
 
+/** Progress of a running scan, with the way to stop it (what has been found so far stays). */
+@Composable
+internal fun RunningBar(onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val sig = ReconTheme.signal
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        LinearProgressIndicator(Modifier.weight(1f), color = sig.signal, trackColor = sig.ledOff)
+        SignalButton("Stop", onStop, Modifier.heightIn(min = 48.dp), mono = true)
+    }
+}
+
 @Composable
 private fun Stat(n: Int, label: String, color: Color) {
     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -303,13 +316,16 @@ private fun Stat(n: Int, label: String, color: Color) {
 @Composable
 fun FindingsList(state: ResultsUiState, actions: ResultsActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onBack: (() -> Unit)? = null, showHeader: Boolean = true, compact: Boolean = false) {
     val sig = ReconTheme.signal
-    val shown = state.findings.filter { f ->
-        when (state.filter) {
-            FindingFilter.ALL -> true
-            FindingFilter.EXPOSED -> f.severity == Severity.EXPOSED
-            FindingFilter.INFO -> f.severity == Severity.INFO
+    val shown = remember(state.findings, state.filter) {
+        state.findings.filter { f ->
+            when (state.filter) {
+                FindingFilter.ALL -> true
+                FindingFilter.EXPOSED -> f.severity == Severity.EXPOSED
+                FindingFilter.INFO -> f.severity == Severity.INFO
+            }
         }
     }
+    val byModule = remember(shown) { shown.groupBy { it.module } }
     LazyColumn(
         modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
@@ -323,7 +339,6 @@ fun FindingsList(state: ResultsUiState, actions: ResultsActions, modifier: Modif
             }
         }
         item { SegmentedControl(FindingFilter.entries.map { it.label }, state.filter.ordinal, { actions.onFilter(FindingFilter.entries[it]) }) }
-        val byModule = shown.groupBy { it.module }
         state.statuses.keys.sortedBy { it.ordinal }.forEach { m ->
             val list = byModule[m].orEmpty()
             if (list.isEmpty() && state.filter != FindingFilter.ALL) return@forEach
@@ -344,9 +359,10 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
     val me = LocalUserLocation.current
     val zip = state.input?.takeIf { it.type == vip.ringling.recon.domain.InputType.ZIP }?.raw
     val camera = vip.ringling.recon.domain.MapMemory.camera("area:${zip.orEmpty()}")
-    val records = state.findings.filter { it.isRegistryRecord }
+    val records = remember(state.findings) { state.findings.filter { it.isRegistryRecord } }
     val visibleRecords = if (state.registryAck) records else emptyList()
-    val located = visibleRecords.filter { it.geo != null }
+    val located = remember(visibleRecords) { visibleRecords.filter { it.geo != null } }
+    val mapPins = remember(located) { located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) } }
     // Address searches ring the searched address at the registry's exact radius; ZIP searches keep the spread-of-records rings.
     val area = remember(state.findings, state.registryAck) { if (state.registryAck) state.findings.searchArea() else null }
     val rings = remember(located, area) {
@@ -363,13 +379,13 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
     var fullMap by rememberSaveable(state.input?.raw) { mutableStateOf(false) }
     if (fullMap && state.registryAck) {
         vip.ringling.recon.ui.map.FullscreenMap(visibleRecords, me, state.selectedId, camera = camera, zip = zip,
-            onDismiss = { fullMap = false }, onOpen = { fullMap = false; actions.onOpenFinding(it) })
+            onDismiss = { fullMap = false }, onOpen = { actions.onOpenFinding(it) }) // stays open, so Back from the record returns to the same map
         return
     }
     val mapBox: @Composable (Modifier) -> Unit = { mod ->
         Box(mod) {
             TileMap(
-                registryMarkers = true, pins = located.map { MapPin(it.id, it.geo!!, it.pinSeverity(), it.title, vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags) },
+                registryMarkers = true, pins = mapPins,
                 me = me, selectedId = state.selectedId, onPinClick = { p -> located.firstOrNull { it.id == p.id }?.let(actions.onSelect) },
                 modifier = Modifier.fillMaxSize(), clipShape = androidx.compose.ui.graphics.RectangleShape,
                 camera = camera, zip = zip, ringCenter = rings?.first, ringMeters = rings?.second.orEmpty(),
@@ -490,6 +506,7 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
                 }
             }
         }
+        if (state.running) item(key = "running") { RunningBar(actions.onStop, Modifier.padding(top = 10.dp)) }
         if (!state.registryAck) {
             item { LegalNotice(actions.onAckRegistry) }
         } else {
@@ -574,9 +591,12 @@ fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled:
     HairPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
             Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); SignalLabel(trailing) }
-            items.forEachIndexed { i, f ->
+            var all by rememberSaveable(title) { mutableStateOf(false) }
+            val keys = remember(items) { items.map { vip.ringling.recon.data.HandledRepository.keyOf(it) } }
+            // A long group (a username sweep, a crt.sh dump) is drawn in one go, so it starts short.
+            (if (all || items.size <= GROUP_LIMIT + 5) items else items.take(GROUP_LIMIT)).forEachIndexed { i, f ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
-                val done = vip.ringling.recon.data.HandledRepository.keyOf(f) in handled
+                val done = keys[i] in handled
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).alpha(if (done) 0.5f else 1f).clickable(onClickLabel = "Open details") { onOpen(f) }
                         .semantics { contentDescription = "${f.title}, ${f.severity.name.lowercase()}" }.padding(vertical = 10.dp),
@@ -601,9 +621,12 @@ fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled:
                     }
                 }
             }
+            if (!all && items.size > GROUP_LIMIT + 5) SignalButton("Show all ${items.size}", { all = true }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp, end = 8.dp), mono = true)
         }
     }
 }
+
+private const val GROUP_LIMIT = 25
 
 private sealed interface SheetFor {
     data class Module(val module: ModuleId, val label: String) : SheetFor

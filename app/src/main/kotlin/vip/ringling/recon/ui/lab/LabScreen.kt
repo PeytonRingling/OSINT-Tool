@@ -35,7 +35,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import vip.ringling.recon.data.lab.TraceResult
 import vip.ringling.recon.domain.Flag
 import vip.ringling.recon.domain.HeaderAnalyzer
@@ -113,7 +116,7 @@ private fun HeaderTool(onPivot: (String) -> Unit) {
     val sig = ReconTheme.signal
     var raw by rememberSaveable { mutableStateOf("") }
     var run by rememberSaveable { mutableStateOf(false) }
-    val report = if (run) HeaderAnalyzer.analyze(raw) else null
+    val report = remember(raw, run) { if (run) HeaderAnalyzer.analyze(raw) else null }
     Text("In your mail app open the message's \"original\" / \"view source\" / \"headers\", copy the top part and paste it here. Nothing is sent anywhere; it is read on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     MultiLineField(raw, { raw = it; run = false }, "Paste the message headers here")
     SignalButton("Analyze headers", { run = true }, Modifier.fillMaxWidth(), filled = true, enabled = raw.isNotBlank())
@@ -150,8 +153,7 @@ private fun HeaderTool(onPivot: (String) -> Unit) {
 private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: String? = null, initialUrl: String? = null, onPrefillUsed: () -> Unit = {}) {
     val sig = ReconTheme.signal
     val scope = rememberCoroutineScope()
-    var url by remember { mutableStateOf("") }
-    androidx.compose.runtime.LaunchedEffect(initialUrl) { if (initialUrl != null) { url = initialUrl; onPrefillUsed() } }
+    var url by rememberSaveable { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<TraceResult?>(null) }
     var domainFlags by remember { mutableStateOf<List<Flag>?>(null) }
@@ -161,25 +163,47 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
     var vtFlags by remember { mutableStateOf<List<Flag>?>(null) }
     var vtTarget by remember { mutableStateOf<String?>(null) }     // the domain VirusTotal's page should open for
     var vtBusy by remember { mutableStateOf(false) }
-    fun checkDomain(target: String) {
-        LinkAnalysis.host(LinkTracerNormalize(target))?.let { h ->
-            checking = true; vtTarget = h; vtFlags = null
-            scope.launch {
-                domainFlags = vm.domainCheck(h); checking = false
-                // With a VirusTotal key the DOMAIN (only) is looked up automatically.
-                if (hasVt) vtFlags = vip.ringling.recon.data.lab.VirusTotal.flags(vm.vtDomain(h), "domain")
-            }
+    // Everything on screen belongs to the link in the box: changing the link stops what is still running for the old one, so a late answer can't be read as the new link's verdict.
+    var work by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    fun setLink(v: String) {
+        url = v; work?.cancel(); work = null
+        busy = false; checking = false; vtBusy = false
+        result = null; domainFlags = null; vtFlags = null; vtTarget = null
+    }
+    /** Runs [block] as the current job. One that was replaced can take a moment to stop, so only the current job may clear the busy flags. */
+    fun run(block: suspend () -> Unit) {
+        work?.cancel()
+        var self: kotlinx.coroutines.Job? = null
+        self = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) { try { block() } finally { if (work === self) { busy = false; checking = false; vtBusy = false } } }
+        work = self
+        busy = false; checking = false; vtBusy = false
+        self.start()
+    }
+    suspend fun checkDomain(target: String) {
+        val h = LinkAnalysis.host(LinkTracerNormalize(target)) ?: return
+        checking = true; vtTarget = h; vtFlags = null
+        // The lookups report failures as answers, a cancelled one included: stop here rather than show it under the next link.
+        val flags = vm.domainCheck(h); currentCoroutineContext().ensureActive()
+        domainFlags = flags; checking = false
+        // With a VirusTotal key the DOMAIN (only) is looked up automatically.
+        if (hasVt) vtFlags = vip.ringling.recon.data.lab.VirusTotal.flags(vm.vtDomain(h), "domain")
+    }
+    fun followLink() {
+        result = null; domainFlags = null; vtFlags = null; vtTarget = null
+        run {
+            busy = true
+            val r = vm.trace(url); currentCoroutineContext().ensureActive()
+            result = r; busy = false
+            r.chain.lastOrNull()?.let { checkDomain(it) }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(prefill) {
-        if (prefill != null) { url = prefill; onPrefillUsed(); result = null; domainFlags = null }
-    }
+    androidx.compose.runtime.LaunchedEffect(prefill, initialUrl) { (prefill ?: initialUrl)?.let { setLink(it); onPrefillUsed() } }
     if (url.isNotBlank()) Text(localPreview(url), color = sig.text)
     Text("Follows the link's redirects to show where it really ends up. Recon contacts the link (through your Tor/proxy setting if on) but never loads the page.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-    SignalTextField(url, { url = it; result = null; domainFlags = null; vtFlags = null; vtTarget = null }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
+    SignalTextField(url, { setLink(it) }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SignalButton("Check domain only", { checkDomain(url) }, Modifier.weight(1f), enabled = url.isNotBlank() && !checking, mono = true)
-        SignalButton(if (busy) "Following…" else "Follow link", { busy = true; domainFlags = null; scope.launch { result = vm.trace(url); busy = false; result?.chain?.lastOrNull()?.let { checkDomain(it) } } }, Modifier.weight(1f), filled = true, enabled = url.isNotBlank() && !busy)
+        SignalButton("Check domain only", { run { checkDomain(url) } }, Modifier.weight(1f), enabled = url.isNotBlank() && !checking && !busy, mono = true)
+        SignalButton(if (busy) "Following…" else "Follow link", { followLink() }, Modifier.weight(1f), filled = true, enabled = url.isNotBlank() && !busy)
     }
     Text("\"Check domain only\" never contacts the site: it asks a DNS block list and the domain registry (RDAP) instead.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     domainFlags?.let { fl -> HairPanel(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { SignalLabel("Domain check · no contact"); fl.sortedBy { -it.severity.ordinal }.forEach { FlagRow(it) } } } }
@@ -192,7 +216,7 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
                 SignalButton("Open domain report on VirusTotal", { vip.ringling.recon.ui.LinkOpener.openOrCopy(ctx, vip.ringling.recon.data.lab.VirusTotal.domainPage(host))?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() } }, Modifier.fillMaxWidth(), mono = true)
                 val full = result?.chain?.lastOrNull() ?: LinkTracerNormalize(url)
                 if (hasVt) {
-                    SignalButton(if (vtBusy) "Looking up…" else "Look up the full link (sends it to VirusTotal)", { vtBusy = true; scope.launch { vtFlags = (vtFlags.orEmpty().filter { it.text.startsWith("VirusTotal:") && "domain" in it.text }) + vip.ringling.recon.data.lab.VirusTotal.flags(vm.vtUrl(full), "link").map { it.copy(text = "Link " + it.text) }; vtBusy = false } }, Modifier.fillMaxWidth(), enabled = !vtBusy, mono = true)
+                    SignalButton(if (vtBusy) "Looking up…" else "Look up the full link (sends it to VirusTotal)", { run { vtBusy = true; vtFlags = (vtFlags.orEmpty().filter { it.text.startsWith("VirusTotal:") && "domain" in it.text }) + vip.ringling.recon.data.lab.VirusTotal.flags(vm.vtUrl(full), "link").map { it.copy(text = "Link " + it.text) } } }, Modifier.fillMaxWidth(), enabled = !vtBusy && vtFlags != null, mono = true)
                 } else SignalButton("Open link report on VirusTotal", { vip.ringling.recon.ui.LinkOpener.openOrCopy(ctx, vip.ringling.recon.data.lab.VirusTotal.urlPage(full))?.let { android.widget.Toast.makeText(ctx, it, android.widget.Toast.LENGTH_LONG).show() } }, Modifier.fillMaxWidth(), mono = true)
             }
         }
@@ -229,13 +253,15 @@ private fun PasswordTool(vm: LabViewModel) {
         BasicTextField(pw, { pw = it; msg = null }, Modifier.fillMaxWidth(), singleLine = true, visualTransformation = PasswordVisualTransformation(), keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Password, autoCorrectEnabled = false), textStyle = ReconType.value.copy(fontSize = 15.sp, color = sig.text), cursorBrush = SolidColor(sig.signal))
     }
     SignalButton(if (busy) "Checking…" else "Check password", {
-        busy = true
+        val asked = pw
         scope.launch {
-            msg = runCatching { vm.passwordCount(pw) }.fold(
+            busy = true
+            val answer = try { runCatching { vm.passwordCount(asked) }.also { r -> (r.exceptionOrNull() as? kotlinx.coroutines.CancellationException)?.let { throw it } } } finally { busy = false }
+            // Typed on while the check ran: this answer is about a different password.
+            if (pw == asked) msg = answer.fold(
                 { n -> if (n == 0L) "Not found in known breaches. That doesn't make it strong: use a long, unique one." to true else "Seen ${"%,d".format(n)} times in breaches. Don't use it anywhere." to false },
-                { "Couldn't check: ${it.message ?: it.javaClass.simpleName}" to true },
+                { "Couldn't check: ${it.message ?: it.javaClass.simpleName}" to false },
             )
-            busy = false
         }
     }, Modifier.fillMaxWidth(), filled = true, enabled = pw.isNotEmpty() && !busy)
     msg?.let { (text, ok) -> Text(text, color = if (ok) sig.safeText else sig.alertText, style = MaterialTheme.typography.titleSmall) }
@@ -269,7 +295,7 @@ private fun MessageTool(onInspectLink: (String) -> Unit) {
     val sig = ReconTheme.signal
     var raw by rememberSaveable { mutableStateOf("") }
     var run by rememberSaveable { mutableStateOf(false) }
-    val r = if (run) vip.ringling.recon.domain.ScamCheck.analyze(raw) else null
+    val r = remember(raw, run) { if (run) vip.ringling.recon.domain.ScamCheck.analyze(raw) else null }
     Text("Paste a suspicious text, e-mail or chat message. It is checked for the usual scam cues on this phone: nothing is sent or saved.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     MultiLineField(raw, { raw = it; run = false }, "Paste the message here")
     SignalButton("Check message", { run = true }, Modifier.fillMaxWidth(), filled = true, enabled = raw.isNotBlank())
@@ -347,7 +373,7 @@ private fun QrTool(onInspectLink: (String) -> Unit) {
 private fun DecodeTool() {
     val sig = ReconTheme.signal
     var raw by rememberSaveable { mutableStateOf("") }
-    val results = vip.ringling.recon.domain.LabDecoder.run(raw)
+    val results = remember(raw) { vip.ringling.recon.domain.LabDecoder.run(raw) }
     Text("Paste Base64, hex, a URL-encoded string, a JWT or a Unix timestamp. Everything decodes here, live, on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     MultiLineField(raw, { raw = it }, "Paste text to decode")
     if (raw.isNotBlank() && results.isEmpty()) Text("Nothing recognisable. It may be encrypted or hashed, which can't be reversed.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
@@ -358,9 +384,9 @@ private fun LinkTracerNormalize(raw: String) = vip.ringling.recon.data.lab.LinkT
 
 internal fun localPreview(raw: String): String {
     val link = vip.ringling.recon.data.lab.LinkTracer.normalize(raw) ?: return "No supported HTTP link detected"
-    val uri = java.net.URI(link)
-    return listOfNotNull("Destination · ${uri.host}", if (uri.userInfo != null) "Contains credentials before the host" else null,
-        if (uri.scheme.equals("http", true)) "Unencrypted HTTP" else null,
+    val uri = link.toHttpUrlOrNull() ?: return "No supported HTTP link detected"
+    return listOfNotNull("Destination · ${uri.host}", if (uri.username.isNotEmpty() || uri.password.isNotEmpty()) "Contains credentials before the host" else null,
+        if (!uri.isHttps) "Unencrypted HTTP" else null,
         if (uri.host.contains("xn--", true)) "Encoded international domain" else null,
         if (uri.query != null) "Query may contain private data" else null).joinToString(" · ")
 }
