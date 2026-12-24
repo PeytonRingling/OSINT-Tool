@@ -85,21 +85,6 @@ fun Severity.icon(): ImageVector = when (this) {
     Severity.EXPOSED -> Icons.Outlined.Warning
 }
 
-/** Color is never the only signal: every chip also carries an icon and a word. */
-@Composable
-fun SeverityChip(severity: Severity, modifier: Modifier = Modifier) {
-    val fg = severityColor(severity)
-    Row(
-        modifier.clip(RoundedCornerShape(50)).background(severityContainer(severity))
-            .padding(start = 8.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        Icon(severity.icon(), null, Modifier.size(15.dp), tint = fg)
-        Text(severity.label, style = MaterialTheme.typography.labelMedium, color = fg)
-    }
-}
-
 @Composable
 fun ConfidenceMeter(confidence: Confidence, modifier: Modifier = Modifier) {
     val filled = confidence.ordinal + 1

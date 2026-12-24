@@ -27,6 +27,8 @@ import vip.ringling.recon.domain.ScanSession
 
 data class BatchState(
     val total: Int = 0, val done: Int = 0, val current: String? = null, val results: List<vip.ringling.recon.domain.ScanDiff> = emptyList(),
+    /** Started from a pasted list rather than from targets already in the Log. */
+    val fresh: Boolean = false,
 ) {
     val active: Boolean get() = total > 0
     val running: Boolean get() = active && done < total
@@ -97,10 +99,10 @@ class ScanController @Inject constructor(
     val batch: StateFlow<BatchState> = _batch.asStateFlow()
 
     /** Re-runs every target one after another, saving each scan like a normal one and reporting what changed since its previous scan. ZIP/photo targets are skipped. */
-    fun rescanAll(inputs: List<ScanInput>) {
+    fun rescanAll(inputs: List<ScanInput>, fresh: Boolean = false) {
         val todo = vip.ringling.recon.domain.ScanDiffs.batchable(inputs)
         if (todo.isEmpty() || _batch.value.running) return
-        _batch.value = BatchState(total = todo.size)
+        _batch.value = BatchState(total = todo.size, fresh = fresh)
         val save = !TemporarySession.active
         batchJob = scope.launch {
             val before = snapshots.snapshots.first()
@@ -116,11 +118,12 @@ class ScanController @Inject constructor(
                 val diff = if (ok && last.findings.isNotEmpty()) {
                     val id = UUID.randomUUID().toString(); val now = System.currentTimeMillis()
                     val storable = last.findings.filter { it.module != ModuleId.REGISTRY && it.module != ModuleId.PEOPLE && it.paid == null }
-                    if (save && !TemporarySession.active) history.add(ScanRecord(id, input, now, storable))
+                    val keep = save && !TemporarySession.active
+                    if (keep) history.add(ScanRecord(id, input, now, storable))
                     val snap = vip.ringling.recon.domain.ScanSnapshot.of(id, input, last.findings, now)
-                    if (save && !TemporarySession.active) snapshots.add(snap)
+                    if (keep) snapshots.add(snap)
                     // A source that failed this time would make its findings look removed: don't report those as gone.
-                    vip.ringling.recon.domain.ScanDiffs.compare(prev, snap, last.findings).let { if (last.anyFailed) it.copy(goneCount = 0) else it }
+                    vip.ringling.recon.domain.ScanDiffs.compare(prev, snap, last.findings).let { it.copy(goneCount = if (last.anyFailed) 0 else it.goneCount, recordId = id.takeIf { keep }) }
                 } else vip.ringling.recon.domain.ScanDiff(input, prev?.risk, prev?.risk ?: 0, emptyList(), 0, failed = true)
                 _batch.update { it.copy(done = it.done + 1, results = it.results + diff) }
             }

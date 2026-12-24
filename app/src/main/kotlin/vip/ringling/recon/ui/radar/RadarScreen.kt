@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.History
@@ -81,6 +82,7 @@ data class RadarActions(
     val onCleanup: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
+    val onSeveral: () -> Unit = {},
     val onStorageDetails: () -> Unit = {},
 )
 
@@ -273,6 +275,7 @@ private fun ActionButtons(actions: RadarActions) {
         QuickAction("Name", "Name search", Icons.Outlined.Badge, actions.onPerson, Modifier.weight(1f))
         QuickAction("Address", "Address search", Icons.Outlined.Home, actions.onAddress, Modifier.weight(1f))
         QuickAction("Photo", "Photo metadata", Icons.Outlined.Image, actions.onPhoto, Modifier.weight(1f))
+        QuickAction("List", "Scan several targets", Icons.AutoMirrored.Outlined.PlaylistAdd, actions.onSeveral, Modifier.weight(1f))
         QuickAction("Breaches", "Breach feed", Icons.Outlined.NewReleases, actions.onBreaches, Modifier.weight(1f))
     }
 }
@@ -318,11 +321,11 @@ private val tiles = listOf(
     TileSpec(ModuleId.CRYPTO, "Crypto wallet", "Public block explorers"),
     TileSpec(ModuleId.CODE, "Code footprint", "GitHub public API"),
     TileSpec(ModuleId.EMAILINTEL, "Email intel", "Offline checks + DNS"),
-    TileSpec(ModuleId.PEOPLE, "Public records", "Name search · Wikidata · ORCID · courts"),
-    TileSpec(ModuleId.DORKS, "Search dorks", "Ready-made operators · no network"),
+    TileSpec(ModuleId.PEOPLE, "Public records", "Name search · courts"),
+    TileSpec(ModuleId.DORKS, "Search dorks", "Ready-made operators"),
 )
 
-/** Body of the Loadout bottom sheet: segmented Auto-pick / Manual, 2-column tile grid (last tile spans both), armed counter and Done. */
+/** Body of the Loadout bottom sheet: segmented Auto-pick / Manual, 2-column tile grid, armed counter and Done. */
 @Composable
 fun LoadoutContent(enabled: Set<ModuleId>, autoPick: Boolean, onToggle: (ModuleId, Boolean) -> Unit, onAuto: (Boolean) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
@@ -332,15 +335,13 @@ fun LoadoutContent(enabled: Set<ModuleId>, autoPick: Boolean, onToggle: (ModuleI
             Text("${enabled.size}/${ModuleId.entries.size} armed", color = sig.signal, style = ReconType.value, modifier = Modifier.padding(bottom = 4.dp))
         }
         SegmentedControl(listOf("Auto-pick", "Manual"), if (autoPick) 0 else 1, { onAuto(it == 0) }, Modifier.padding(top = 14.dp, bottom = 12.dp))
-        val rows = tiles.dropLast(1).chunked(2)
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            rows.forEach { pair ->
+            tiles.chunked(2).forEach { pair ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { t -> ModuleTile(t.module.icon(), t.name, t.detail, t.module in enabled, { onToggle(t.module, t.module !in enabled) }, Modifier.weight(1f)) }
                     if (pair.size == 1) Box(Modifier.weight(1f))
                 }
             }
-            tiles.last().let { t -> ModuleTile(t.module.icon(), t.name, t.detail, t.module in enabled, { onToggle(t.module, t.module !in enabled) }, Modifier.fillMaxWidth(), wide = true) }
         }
         SignalButton("Done", onDone, Modifier.fillMaxWidth().padding(top = 14.dp).height(48.dp), filled = true)
     }

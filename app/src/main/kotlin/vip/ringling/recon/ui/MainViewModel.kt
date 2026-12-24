@@ -60,6 +60,14 @@ class MainViewModel @Inject constructor(
     fun runPaid(f: Finding) = controller.runPaid(f)
     val batch: StateFlow<vip.ringling.recon.data.BatchState> = controller.batch
     fun rescanAll(inputs: List<vip.ringling.recon.domain.ScanInput>) = controller.rescanAll(inputs)
+    /** Scans a pasted list one after another; with a [caseName] the targets also go into a new case. */
+    fun scanSeveral(inputs: List<vip.ringling.recon.domain.ScanInput>, caseName: String) {
+        if (caseName.isNotBlank()) viewModelScope.launch {
+            val id = caseFiles.create(caseName)
+            inputs.forEach { caseFiles.addTarget(id, it.type, it.raw) }
+        }
+        controller.rescanAll(inputs, fresh = true)
+    }
     fun dismissBatch() = controller.dismissBatch()
     fun cancelBatch() = controller.cancelBatch()
     fun setPinMode(mode: vip.ringling.recon.data.settings.PinMode) { viewModelScope.launch { settingsRepo.setPinMode(mode) } }

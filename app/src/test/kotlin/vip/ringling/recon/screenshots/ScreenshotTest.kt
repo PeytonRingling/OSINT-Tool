@@ -177,6 +177,12 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         )
     }
 
+    @Test fun scan_several() = shot("02c_scan_several", tab = null) { _, pad ->
+        Box(Modifier.fillMaxSize().padding(pad).padding(20.dp)) {
+            vip.ringling.recon.ui.radar.ScanSeveralForm({ _, _ -> }, {}, initial = "test.user@example.com\ntestuser\n(208) 555-0142\nexample.com\n83702")
+        }
+    }
+
     @Test fun loadout_sheet() = shot("02b_loadout", tab = null) { _, pad ->
         Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xFF070A08)).padding(pad)) {
             vip.ringling.recon.ui.radar.LoadoutContent(ModuleId.entries.toSet(), true, { _, _ -> }, {}, {})
@@ -217,7 +223,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
-                        vip.ringling.recon.ui.signal.SignalLabel("Evidence review")
+                        vip.ringling.recon.ui.signal.SubHeader("Private notebook", "Notebook", {})
                         vip.ringling.recon.ui.cases.ReviewTools(vip.ringling.recon.ui.cases.indexEntries(rows),
                             listOf(rows.first()), {}, {}, { _, _ -> })
                     }
@@ -235,7 +241,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             ReconTheme(if (dark) ThemeMode.DARK else ThemeMode.LIGHT, dynamicColor = false) {
                 androidx.compose.material3.Surface(Modifier.fillMaxSize()) {
                     androidx.compose.foundation.layout.Column(Modifier.padding(16.dp)) {
-                        vip.ringling.recon.ui.signal.SignalLabel("Evidence Studio")
+                        vip.ringling.recon.ui.signal.SubHeader("Private notebook", "Evidence Studio", {})
                         vip.ringling.recon.ui.cases.Studio(
                             "example", emptyList(), { _, _ -> }, { _, _ -> error("No network in preview") }, { 0 }, {},
                         )
@@ -304,26 +310,26 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         rule.onRoot().captureRoboImage("../docs/screenshots/${device.dir}-${if (dark) "dark" else "light"}/06g_smart_spread.png")
         pin.performTouchInput { click() }
         rule.runOnIdle { check(picked == entries.last().id); picked = null }
-        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithContentDescription("Map legend").performClick()
         rule.onNodeWithText("Classic").performClick()
         rule.onNodeWithText("Done").performClick()
         pin.performClick()
         rule.runOnIdle { check(picked == entries.last().id); picked = null }
-        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithContentDescription("Map legend").performClick()
         rule.onNodeWithText("Grouped").performClick()
         rule.onNodeWithText("Done").performClick()
         group.performClick()
         rule.onNodeWithText("Overlapping pins").assertExists()
         rule.onNode(hasText(entries.last().title) and hasAnyAncestor(isDialog())).performClick()
         rule.runOnIdle { check(picked == entries.last().id) }
-        rule.onNodeWithText("Map legend").performClick()
+        rule.onNodeWithContentDescription("Map legend").performClick()
         rule.onNodeWithText("Smart spread").assertExists()
         rule.onNodeWithText("Done").performClick()
         if (!device.expanded) {
-            rule.onNodeWithText("Expand list").performClick()
+            rule.onNodeWithContentDescription("Expand list").performClick()
             rule.waitForIdle()
             group.assertDoesNotExist()
-            rule.onNodeWithText("Show map").performClick()
+            rule.onNodeWithContentDescription("Show map").performClick()
             group.assertExists()
         }
     }
@@ -440,6 +446,15 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun log_by_target() = shot("09_log", tab = Tab.HISTORY) { _, pad ->
         LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, checkup = plan), LogActions(), contentPadding = pad)
+    }
+
+    @Test fun target_history() = shot("09c_target_history", tab = null) { _, pad ->
+        val old = ResultsUiState(findings = hibpSamples)
+        fun rec(id: String, days: Long, f: List<vip.ringling.recon.domain.Finding>) = vip.ringling.recon.domain.ScanRecord(id, email, NOW - days * 86_400_000, f)
+        val h = vip.ringling.recon.domain.TargetHistory.build(email, listOf(
+            rec("1", 400, old.findings.take(2)), rec("2", 190, old.findings.take(4)), rec("3", 35, old.findings.drop(1)), rec("4", 2, old.findings.drop(1)),
+        ))
+        vip.ringling.recon.ui.log.TargetHistoryScreen(h, {}, {}, {}, contentPadding = pad, now = NOW)
     }
 
     @Test fun log_timeline() = shot("09b_log_timeline", tab = Tab.HISTORY) { _, pad ->
@@ -571,6 +586,8 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
 
     @Test fun lab_headers() = lab("16_lab", 0)
     @Test fun lab_message() = lab("16b_lab_message", 1, "URGENT: your PayPal account will be suspended today. Verify your password now at http://paypal.com.account-check.example/login")
+
+    @Test fun lab_password() = lab("16c_lab_password", 5)
 
     @Test fun settings() = shot("10_settings", tab = Tab.SETTINGS) { _, pad ->
         SettingsScreen(

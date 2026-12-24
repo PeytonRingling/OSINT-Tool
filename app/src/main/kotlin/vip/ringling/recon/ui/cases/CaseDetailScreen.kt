@@ -97,11 +97,12 @@ fun CaseDetailScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         if (showHeader) item { CaseHeader(c, actions) }
-        if (showGraph) item {
-            BracketPanel(Modifier.fillMaxWidth().height(graphHeight)) { LinkGraph(c.states, c.edges, actions.onOpenTarget, actions.onAddTarget, Modifier.fillMaxSize()) }
-        }
-        item {
+        item(key = "tabs") {
             SegmentedControl(CaseTab.entries.map { it.label }, tab.ordinal, { actions.onTab(CaseTab.entries[it]) }, Modifier.padding(top = 2.dp))
+        }
+        // The graph belongs to the targets. On a phone the other tabs need the room; a large screen has enough for both.
+        if (showGraph && (tab == CaseTab.TARGETS || changesContent != null)) item(key = "graph") {
+            BracketPanel(Modifier.fillMaxWidth().height(graphHeight)) { LinkGraph(c.states, c.edges, actions.onOpenTarget, actions.onAddTarget, Modifier.fillMaxSize()) }
         }
         when (tab) {
             CaseTab.TARGETS -> {
@@ -130,7 +131,7 @@ fun CaseDetailScreen(
             }
             CaseTab.NOTES -> {
                 item { SignalButton("Private notebook", actions.onNotebook, Modifier.fillMaxWidth(), mono = true) }
-                item { SignalLabel("Notes included in full reports", small = true) }
+                item { SignalLabel("Notes in full reports", small = true) }
                 item { NoteInput(actions.onAddNote) }
                 items(c.file.notes, key = { it.id }) { n -> NoteRow(n, actions.onDeleteNote) }
             }
@@ -186,7 +187,6 @@ private fun Empty(text: String) {
 @Composable
 private fun TargetRow(st: CaseTargetState, actions: CaseDetailActions) {
     val sig = ReconTheme.signal
-    val tone = when { st.isArea -> Tone.INFO; st.risk == null -> Tone.MUTED; st.risk!! >= 50 -> Tone.ALERT; st.risk!! >= 1 -> Tone.INFO; else -> Tone.SAFE }
     HairPanel(Modifier.fillMaxWidth()) {
         Row(
             Modifier.fillMaxWidth().heightIn(min = 64.dp).clickable(onClickLabel = "Open latest results") { actions.onOpenTarget(st) }
@@ -198,9 +198,8 @@ private fun TargetRow(st: CaseTargetState, actions: CaseDetailActions) {
                 Text(st.target.value, color = sig.text, style = ReconType.value, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 SignalLabel("${st.target.type.label} · " + (st.latest?.let { "${st.scans.size} scan${if (st.scans.size == 1) "" else "s"} · ${ago(it.ts, System.currentTimeMillis())}" } ?: "not scanned yet"), small = true)
             }
-            StatusTag(
-                when { st.isArea -> st.records?.let { "$it records" } ?: "Area"; st.risk == null -> "Not scanned"; st.risk == 0 -> "Clean"; else -> "Risk ${st.risk}" }, tone,
-            )
+            val risk = st.risk
+            if (st.isArea) vip.ringling.recon.ui.log.RecordsTag(st.records) else if (risk == null) StatusTag("Not scanned", Tone.MUTED) else vip.ringling.recon.ui.log.RiskTag(risk)
             SignalIconButton(Icons.Rounded.Close, "Remove ${st.target.value} from case", { actions.onRemoveTarget(st.target) })
         }
     }

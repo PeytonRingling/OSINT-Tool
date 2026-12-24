@@ -23,7 +23,7 @@ import vip.ringling.recon.domain.ModuleStatus
 import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.ScanRecord
 
-enum class FindingFilter(val label: String) { ALL("All"), EXPOSED("Exposed"), INFO("Info") }
+enum class FindingFilter(val label: String) { ALL("All"), EXPOSED("Exposed"), INFO("Info"), CLEAN("Clean") }
 enum class AreaSort(val label: String) { NEAREST("Nearest"), AZ("A–Z") }
 
 data class ResultsUiState(

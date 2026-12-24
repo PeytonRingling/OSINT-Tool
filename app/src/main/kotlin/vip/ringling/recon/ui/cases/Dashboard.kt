@@ -62,9 +62,10 @@ internal fun DashboardPanel(cases: List<CaseView>, options: DashboardOptions, up
     val sig = ReconTheme.signal
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(if (options.totals) "${cases.sumOf { it.reviewCount }} to review · ${cases.sumOf { c -> c.states.count { it.latest == null } }} unscanned" else "Dashboard",
-                Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.bodyMedium)
-            TextButton({ open = !open }) { Text(if (open) "Done" else "Customize", color = sig.signal) }
+            val review = cases.sumOf { it.reviewCount }; val unscanned = cases.sumOf { c -> c.states.count { it.latest == null } }
+            val totals = listOfNotNull("$review to review".takeIf { review > 0 }, "$unscanned not scanned yet".takeIf { unscanned > 0 }).joinToString(" · ").ifEmpty { "Everything reviewed" }
+            Text(if (options.totals && cases.isNotEmpty()) totals else "", Modifier.weight(1f), color = sig.muted, style = MaterialTheme.typography.bodyMedium)
+            TextButton({ open = !open }, Modifier.heightIn(min = 48.dp)) { Text(if (open) "Done" else "Customize", color = sig.signal) }
         }
         androidx.compose.animation.AnimatedVisibility(open) {
           Column {

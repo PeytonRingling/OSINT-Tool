@@ -29,6 +29,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.automirrored.outlined.Message
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Email
@@ -50,15 +52,19 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import vip.ringling.recon.data.lab.TraceResult
+import vip.ringling.recon.domain.PasswordMaker
 import vip.ringling.recon.domain.Flag
 import vip.ringling.recon.domain.HeaderAnalyzer
 import vip.ringling.recon.domain.LinkAnalysis
 import vip.ringling.recon.domain.Severity
 import vip.ringling.recon.domain.Verdict
 import vip.ringling.recon.ui.signal.HairPanel
+import vip.ringling.recon.ui.signal.LedSwitch
+import vip.ringling.recon.ui.signal.SignalIconButton
 import vip.ringling.recon.ui.signal.SegmentedControl
 import vip.ringling.recon.ui.signal.SignalButton
 import vip.ringling.recon.ui.signal.SignalLabel
+import vip.ringling.recon.ui.signal.SignalTextArea
 import vip.ringling.recon.ui.signal.SignalTextField
 import vip.ringling.recon.ui.signal.StatusTag
 import vip.ringling.recon.ui.signal.Tone
@@ -97,22 +103,6 @@ fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = 
 }
 
 @Composable
-private fun MultiLineField(value: String, onChange: (String) -> Unit, placeholder: String) {
-    val sig = ReconTheme.signal
-    val clipboard = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(sig.panel).border(1.dp, sig.line, RoundedCornerShape(10.dp))) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 104.dp, max = 220.dp).padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
-            if (value.isEmpty()) Text(placeholder, color = sig.muted, style = ReconType.value.copy(fontSize = 13.sp))
-            BasicTextField(value, onChange, Modifier.fillMaxWidth().heightIn(min = 90.dp).semantics { contentDescription = placeholder }, textStyle = ReconType.value.copy(fontSize = 12.sp, color = sig.text), cursorBrush = SolidColor(sig.signal))
-        }
-        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
-            if (value.isNotEmpty()) TextButton({ onChange("") }, Modifier.heightIn(min = 48.dp)) { Text("Clear") }
-            TextButton({ clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onChange) }, Modifier.heightIn(min = 48.dp)) { Text("Paste") }
-        }
-    }
-}
-
-@Composable
 private fun FlagRow(f: Flag) {
     val sig = ReconTheme.signal
     val (mark, col) = when (f.severity) { Severity.CLEAN -> "✓" to sig.safeText; Severity.INFO -> "~" to sig.infoText; Severity.EXPOSED -> "✗" to sig.alertText }
@@ -135,7 +125,7 @@ private fun HeaderTool(onPivot: (String) -> Unit) {
     var run by rememberSaveable { mutableStateOf(false) }
     val report = remember(raw, run) { if (run) HeaderAnalyzer.analyze(raw) else null }
     Text("In your mail app open the message's \"original\" / \"view source\" / \"headers\", copy the top part and paste it here. Nothing is sent anywhere; it is read on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-    MultiLineField(raw, { raw = it; run = false }, "Paste the message headers here")
+    SignalTextArea(raw, { raw = it; run = false }, "Paste the message headers here")
     SignalButton("Analyze headers", { run = true }, Modifier.fillMaxWidth(), filled = true, enabled = raw.isNotBlank())
     if (run && report == null) Text("That doesn't look like e-mail headers (no From or Received lines found).", color = sig.alertText, style = MaterialTheme.typography.bodyMedium)
     report?.let { r ->
@@ -282,6 +272,52 @@ private fun PasswordTool(vm: LabViewModel) {
         }
     }, Modifier.fillMaxWidth(), filled = true, enabled = pw.isNotEmpty() && !busy)
     msg?.let { (text, ok) -> Text(text, color = if (ok) sig.safeText else sig.alertText, style = MaterialTheme.typography.titleSmall) }
+    PasswordMakerCard()
+}
+
+/** Makes a random password on the phone. It lives in this card only until the tool is left. */
+@Composable
+private fun PasswordMakerCard() {
+    val sig = ReconTheme.signal
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var length by rememberSaveable { mutableStateOf(PasswordMaker.DEFAULT) }
+    var symbols by rememberSaveable { mutableStateOf(true) }
+    var made by remember { mutableStateOf<String?>(null) }
+    var copied by remember { mutableStateOf(false) }
+    fun make() { made = PasswordMaker.make(length, symbols); copied = false }
+    HairPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Make a password", color = sig.text, style = MaterialTheme.typography.titleMedium)
+                Text("Random, made on this phone and not saved. Copy it into your password manager.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            made?.let { p ->
+                Box(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(RoundedCornerShape(10.dp)).background(sig.ledOff).padding(14.dp), contentAlignment = Alignment.CenterStart) {
+                    Text(p, color = sig.text, style = ReconType.value.copy(fontSize = 16.sp, lineHeight = 22.sp))
+                }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text("$length characters", color = sig.text, style = MaterialTheme.typography.titleSmall)
+                    Text("${PasswordMaker.bits(length, symbols)} bits of randomness", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                }
+                SignalIconButton(Icons.Rounded.Remove, "Shorter", { length = (length - 2).coerceAtLeast(PasswordMaker.MIN); if (made != null) make() })
+                SignalIconButton(Icons.Rounded.Add, "Longer", { length = (length + 2).coerceAtMost(PasswordMaker.MAX); if (made != null) make() })
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("Include symbols", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
+                LedSwitch(symbols, { symbols = it; if (made != null) make() }, "Include symbols")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SignalButton(if (made == null) "Make password" else "Another", { make() }, Modifier.weight(1f), filled = made == null)
+                made?.let { p ->
+                    SignalButton(if (copied) "Copied" else "Copy", {
+                        context.getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(vip.ringling.recon.ui.sensitiveClip("Password", p)); copied = true
+                    }, Modifier.weight(1f), filled = true)
+                }
+            }
+        }
+    }
 }
 
 /** All tools at once, in a grid (no sideways scrolling): three per row. */
@@ -316,7 +352,7 @@ private fun MessageTool(initial: String, onInspectLink: (String) -> Unit) {
     var run by rememberSaveable { mutableStateOf(initial.isNotBlank()) }
     val r = remember(raw, run) { if (run) vip.ringling.recon.domain.ScamCheck.analyze(raw) else null }
     Text("Paste a suspicious text, e-mail or chat message. It is checked for the usual scam cues on this phone: nothing is sent or saved.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-    MultiLineField(raw, { raw = it; run = false }, "Paste the message here")
+    SignalTextArea(raw, { raw = it; run = false }, "Paste the message here")
     SignalButton("Check message", { run = true }, Modifier.fillMaxWidth(), filled = true, enabled = raw.isNotBlank())
     r?.let {
         HairPanel(Modifier.fillMaxWidth()) {
@@ -394,7 +430,7 @@ private fun DecodeTool() {
     var raw by rememberSaveable { mutableStateOf("") }
     val results = remember(raw) { vip.ringling.recon.domain.LabDecoder.run(raw) }
     Text("Paste Base64, hex, a URL-encoded string, a JWT or a Unix timestamp. Everything decodes here, live, on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
-    MultiLineField(raw, { raw = it }, "Paste text to decode")
+    SignalTextArea(raw, { raw = it }, "Paste text to decode")
     if (raw.isNotBlank() && results.isEmpty()) Text("Nothing recognisable. It may be encrypted or hashed, which can't be reversed.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
     results.forEach { d -> HairPanel(Modifier.fillMaxWidth()) { Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) { SignalLabel(d.label, small = true); Text(d.value, color = sig.text, style = ReconType.value.copy(fontSize = 12.sp)) } } }
 }

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -29,6 +30,7 @@ import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -45,6 +47,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Map
 import androidx.compose.material.icons.outlined.MyLocation
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,7 +77,6 @@ import vip.ringling.recon.domain.scorable
 import vip.ringling.recon.ui.components.LegalNotice
 import vip.ringling.recon.ui.components.LegalNoticeBanner
 import vip.ringling.recon.ui.components.LocalUserLocation
-import vip.ringling.recon.ui.components.ModuleCard
 import vip.ringling.recon.ui.components.RegistrySummaryRow
 import vip.ringling.recon.ui.components.RemoteImage
 import vip.ringling.recon.ui.components.distanceMeters
@@ -117,6 +121,8 @@ data class ResultsActions(
     val onRequestLocation: () -> Unit = {},
     val onShowFindings: () -> Unit = {},
     val onStop: () -> Unit = {},
+    /** Every saved scan of this target. */
+    val onHistory: () -> Unit = {},
     /** Search a lead from the lead graph. */
     val onPivot: (String) -> Unit = {},
 )
@@ -203,21 +209,28 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
         ) {
             item { ResultsHeader(state, actions) }
             if (state.running) item(key = "running") { RunningBar(actions.onStop) }
-            item {
-                Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.SpaceBetween) {
-                    Column {
-                        RiskNumeral(score)
-                        StatusTag(Exposure.headline(score), tone, Modifier.padding(top = 10.dp))
+            item(key = "score") {
+                Column(Modifier.fillMaxWidth().padding(top = 4.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        RiskNumeral(score, size = 88, showSuffix = false)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StatusTag(Exposure.headline(score), tone)
+                            TickBar(ceil(score / 5.0).toInt().coerceIn(0, 20), tone = tone)
+                            Text("Risk score out of 100", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                        }
                     }
-                    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.padding(bottom = 2.dp)) {
-                        Stat(scored.size, "findings", sig.text); Stat(exposed, "exposed", sig.alertText); Stat(info, "info", sig.infoText)
-                        val handledN = handledKeys.count { it in state.handled }
-                        if (handledN > 0) Stat(handledN, "handled", sig.safeText)
+                    val handledN = handledKeys.count { it in state.handled }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        // Each count opens the list it counts.
+                        fun show(f: FindingFilter): () -> Unit = { actions.onFilter(f); actions.onShowFindings() }
+                        CountCell(exposed, "Exposed", sig.alertText, show(FindingFilter.EXPOSED), Modifier.weight(1f))
+                        CountCell(info, "Info", sig.infoText, show(FindingFilter.INFO), Modifier.weight(1f))
+                        CountCell(scored.size - exposed - info, "Clean", sig.safeText, show(FindingFilter.CLEAN), Modifier.weight(1f))
+                        if (handledN > 0) CountCell(handledN, "Handled", sig.text, null, Modifier.weight(1f))
                     }
                 }
             }
-            item { TickBar(ceil(score / 5.0).toInt().coerceIn(0, 20), tone = tone, modifier = Modifier.padding(top = 2.dp)) }
-            if (since != null && !state.running) item(key = "since") { SinceLastCard(since) }
+            if (since != null && !state.running) item(key = "since") { SinceLastCard(since, onHistory = actions.onHistory) }
             if (mailGrade != null) item(key = "mailgrade") { MailGradeCard(mailGrade) }
             if (briefing != null) item(key = "briefing") { BriefingCard(briefing) }
             item {
@@ -227,7 +240,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                         if (showFindingsButton && scored.isNotEmpty()) {
                             Box(Modifier.fillMaxWidth().height(1.dp).background(sig.hairline))
                             Row(
-                                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(onClick = actions.onShowFindings).padding(horizontal = 14.dp),
+                                Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable { actions.onFilter(FindingFilter.ALL); actions.onShowFindings() }.padding(horizontal = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(if (scored.size == 1) "See the 1 finding" else "See all ${scored.size} findings", Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall)
@@ -237,15 +250,17 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     }
                 }
             }
-            if (report.events.isNotEmpty() && input != null) item(key = "intelligence") {
-                Column {
-                    SignalButton("Exposure intelligence · ${report.events.size} ›", { intelligence = true }, Modifier.fillMaxWidth(), filled = true)
-                    if (report.changes > 0) Text("Changes since last scan · ${report.changes} new or updated",
-                        Modifier.padding(top = 6.dp), color = sig.alertText, style = MaterialTheme.typography.bodyMedium)
+            val showReport = report.events.isNotEmpty() && input != null
+            if (showReport || leadGraph.entityCount > 0) item(key = "tools") {
+                Row(Modifier.fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Max), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (showReport) ToolTile(
+                        ModuleId.BREACH.icon(), "Breach report", if (report.changes > 0) "${report.changes} new or updated" else if (report.events.size == 1) "1 breach" else "${report.events.size} breaches",
+                        { intelligence = true }, Modifier.weight(1f).fillMaxHeight(), alert = report.changes > 0,
+                    )
+                    if (leadGraph.entityCount > 0) ToolTile(
+                        Icons.Outlined.Hub, "Lead graph", if (leadGraph.entityCount == 1) "1 lead to follow" else "${leadGraph.entityCount} leads to follow", { showLeads = true }, Modifier.weight(1f).fillMaxHeight(),
+                    )
                 }
-            }
-            if (leadGraph.entityCount > 0) item(key = "leads") {
-                SignalButton("Lead graph · ${leadGraph.entityCount} lead${if (leadGraph.entityCount == 1) "" else "s"} to follow ›", { showLeads = true }, Modifier.fillMaxWidth(), mono = true)
             }
             if (events.isNotEmpty()) item {
                 HairPanel(Modifier.fillMaxWidth()) {
@@ -330,53 +345,38 @@ internal fun RunningBar(onStop: () -> Unit, modifier: Modifier = Modifier) {
     }
 }
 
+/** One count in the strip under the score; tapping it lists what it counts. */
 @Composable
-private fun Stat(n: Int, label: String, color: Color) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text("$n", color = color, style = ReconType.value.copy(fontSize = 11.sp))
-        Text(label.uppercase(), color = ReconTheme.signal.muted, style = ReconType.label.copy(fontSize = 11.sp, letterSpacing = 0.06.sp))
-    }
-}
-
-/** The full findings list (grouped by module, filterable). Tapping a row opens its detail. */
-@Composable
-fun FindingsList(state: ResultsUiState, actions: ResultsActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onBack: (() -> Unit)? = null, showHeader: Boolean = true, compact: Boolean = false) {
+private fun CountCell(n: Int, label: String, color: Color, onClick: (() -> Unit)?, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
-    val shown = remember(state.findings, state.filter) {
-        state.findings.filter { f ->
-            when (state.filter) {
-                FindingFilter.ALL -> true
-                FindingFilter.EXPOSED -> f.severity == Severity.EXPOSED
-                FindingFilter.INFO -> f.severity == Severity.INFO
-            }
-        }
-    }
-    val byModule = remember(shown) { shown.groupBy { it.module } }
-    LazyColumn(
-        modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    val shape = RoundedCornerShape(10.dp)
+    Column(
+        modifier.heightIn(min = 60.dp).clip(shape).background(sig.panel.copy(alpha = 0.78f)).border(1.dp, sig.hairline, shape)
+            .let { if (onClick == null || n == 0) it else it.clickable(onClickLabel = "List them", onClick = onClick) }
+            .semantics(mergeDescendants = true) { contentDescription = "$n $label" }.padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.Center,
     ) {
-        if (showHeader && onBack != null) item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                SignalIconButton(Icons.Rounded.ArrowBack, "Back to exposure map", onBack)
-                Column(Modifier.weight(1f)) { SignalLabel("Findings", small = true); Text(state.input?.raw.orEmpty(), color = sig.text, style = ReconType.value, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                Text("${shown.size}", color = sig.muted, style = ReconType.value)
-            }
-        }
-        item { SegmentedControl(FindingFilter.entries.map { it.label }, state.filter.ordinal, { actions.onFilter(FindingFilter.entries[it]) }) }
-        state.statuses.keys.sortedBy { it.ordinal }.forEach { m ->
-            val list = byModule[m].orEmpty()
-            if (list.isEmpty() && state.filter != FindingFilter.ALL) return@forEach
-            if (compact) { if (list.isNotEmpty()) item(key = "m-$m") { FindingGroup(m.label, "${list.size}", list, state.handled, state.input, onOpen = actions.onFinding) }; return@forEach }
-            item(key = "m-$m") {
-                ModuleCard(m, state.statuses[m] ?: ModuleStatus.DONE, list, state.errors[m], state.selectedId, actions.onFinding)
-            }
-        }
+        Text("$n", color = if (n == 0) sig.muted else color, style = ReconType.numeral.copy(fontSize = 26.sp, lineHeight = 28.sp))
+        SignalLabel(label, small = true)
     }
 }
 
-// ---------------------------------------------------------------- area scan (ZIP)
+@Composable
+private fun ToolTile(icon: androidx.compose.ui.graphics.vector.ImageVector, title: String, detail: String, onClick: () -> Unit, modifier: Modifier = Modifier, alert: Boolean = false) {
+    val sig = ReconTheme.signal
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier.heightIn(min = 64.dp).clip(shape).background(sig.panel.copy(alpha = 0.78f)).border(1.dp, sig.signal.copy(alpha = 0.4f), shape)
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Icon(icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, color = sig.text, style = MaterialTheme.typography.titleSmall)
+            Text(detail, color = if (alert) sig.alertText else sig.muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
 
 /** Offender-registry area scan: map on top, bottom sheet with the record count, distance controls, notices and the record list. No risk score, no ring. */
 @Composable
@@ -439,11 +439,8 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
                 visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
                     SelectedFindingCard(r, handled = false, actions.onOpenFinding, actions.onPin, "Open record", Modifier.padding(start = 12.dp, end = 12.dp, top = contentPadding.calculateTopPadding() + 8.dp), onHandled = null)
                 }
-                if (state.registryAck) {
-                    val inset = if (state.selectedId == null) contentPadding.calculateTopPadding() + 8.dp else 8.dp
-                    SignalButton("Map legend", { legend = true }, Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(top = inset))
-                }
-                AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding)
+                val inset = if (state.selectedId == null || !state.registryAck) contentPadding.calculateTopPadding() + 8.dp else 8.dp
+                AreaSheetList(state, actions, records, me, Modifier.weight(1f).padding(top = inset), contentPadding, onLegend = { legend = true })
             }
         }
         return
@@ -457,11 +454,8 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
             Modifier.weight(1f).fillMaxWidth().padding(top = if (collapsed) contentPadding.calculateTopPadding() else 0.dp).clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)).background(Color(0xFF070A08).let { if (sig.ground.red > 0.5f) sig.panel else it })
                 .border(1.dp, sig.signal.copy(alpha = 0.35f), RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
         ) {
-            if (state.registryAck) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                SignalButton(if (collapsed) "Show map" else "Expand list", { listOnly = !listOnly }, Modifier.weight(1f))
-                SignalButton("Map legend", { legend = true }, Modifier.weight(1f))
-            } else Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(sig.ledOff)) }
-            AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding)
+            Box(Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 4.dp), contentAlignment = Alignment.Center) { Box(Modifier.size(width = 36.dp, height = 4.dp).clip(RoundedCornerShape(2.dp)).background(sig.ledOff)) }
+            AreaSheetList(state, actions, records, me, Modifier.weight(1f), contentPadding, onLegend = { legend = true }, listOnly = collapsed, onListOnly = { listOnly = !listOnly })
         }
     }
 }
@@ -502,7 +496,7 @@ private fun GlassButton(icon: androidx.compose.ui.graphics.vector.ImageVector, d
 }
 
 @Composable
-fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<Finding>, me: GeoPoint?, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<Finding>, me: GeoPoint?, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onLegend: (() -> Unit)? = null, listOnly: Boolean = false, onListOnly: (() -> Unit)? = null) {
     val sig = ReconTheme.signal
     val sorted = remember(records, state.sort, me) {
         if (state.sort == AreaSort.NEAREST && (me != null || records.any { it.fromSearchMeters != null })) records.sortedBy { r -> r.fromSearchMeters ?: r.geo?.let { g -> me?.let { vip.ringling.recon.domain.Geo.distanceMeters(it, g) } } ?: Double.MAX_VALUE }
@@ -524,11 +518,15 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
     }
     LazyColumn(modifier.fillMaxWidth(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp)) {
         item {
-            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Text(if (unknown) "–" else records.size.toString(), color = sig.signal, style = ReconType.numeral.copy(fontSize = 72.sp, lineHeight = 58.sp))
-                Column(Modifier.padding(bottom = 4.dp)) {
+            Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(if (unknown) "–" else records.size.toString(), color = sig.signal, style = ReconType.numeral.copy(fontSize = 60.sp, lineHeight = 60.sp))
+                Column(Modifier.weight(1f)) {
                     SignalLabel(if (records.size == 1) "Registry record" else "Registry records", color = sig.text)
                     Text(status, color = if (partial) sig.alertText else sig.muted, style = ReconType.labelSmall.copy(fontSize = 10.5.sp), modifier = Modifier.padding(top = 3.dp))
+                }
+                if (state.registryAck) {
+                    onLegend?.let { SignalIconButton(Icons.Outlined.Info, "Map legend", it) }
+                    onListOnly?.let { SignalIconButton(if (listOnly) Icons.Outlined.Map else Icons.Rounded.KeyboardArrowUp, if (listOnly) "Show map" else "Expand list", it) }
                 }
             }
         }
@@ -538,18 +536,25 @@ fun AreaSheetList(state: ResultsUiState, actions: ResultsActions, records: List<
         } else {
             item {
                 if (records.isNotEmpty()) {
-                    Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (me == null) SignalButton("Show distances", actions.onRequestLocation, Modifier.weight(1f).height(48.dp), filled = true, icon = Icons.Outlined.MyLocation)
-                        else Box(Modifier.weight(1f))
-                        SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp), mono = true)
-                    }
                     val missing = records.count { it.geo == null }
                     val approximate = records.count { it.geo != null && vip.ringling.recon.domain.APPROXIMATE_TAG in it.tags }
-                    val placed = listOfNotNull("$missing not on the map".takeIf { missing > 0 }, "$approximate placed approximately".takeIf { approximate > 0 }, "Your location stays on this device")
-                    Text(placed.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = sig.muted, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+                    val placed = listOfNotNull("$missing not on the map".takeIf { missing > 0 }, "$approximate placed approximately".takeIf { approximate > 0 }, "Your location stays on this device").joinToString(" · ")
+                    Row(Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (me == null) SignalButton("Show distances", actions.onRequestLocation, Modifier.weight(1f).height(48.dp), filled = true, icon = Icons.Outlined.MyLocation)
+                        else Text(placed, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = sig.muted)
+                        SignalButton(state.sort.label, { actions.onSort(if (state.sort == AreaSort.NEAREST) AreaSort.AZ else AreaSort.NEAREST) }, Modifier.width(112.dp).semantics { contentDescription = "Sorted by ${state.sort.label}. Change order" }, mono = true)
+                    }
+                    if (me == null) Text(placed, style = MaterialTheme.typography.bodySmall, color = sig.muted, modifier = Modifier.padding(bottom = 10.dp))
                 }
-                LegalNoticeBanner(Modifier.padding(horizontal = 0.dp))
-                summary?.let { RegistrySummaryRow(it, Modifier.padding(horizontal = 0.dp)) }
+                HairPanel(Modifier.fillMaxWidth().padding(bottom = 10.dp)) {
+                    Column {
+                        LegalNoticeBanner(Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                        summary?.let {
+                            Box(Modifier.fillMaxWidth().height(1.dp).background(sig.hairline))
+                            RegistrySummaryRow(it, Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
+                        }
+                    }
+                }
             }
             val closest = records.filter { it.fromSearchMeters != null }.sortedBy { it.fromSearchMeters }.take(3)
             if (closest.isNotEmpty()) item(key = "closest") { ClosestCard(closest) { actions.onFinding(it) } }
@@ -609,43 +614,6 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
         }
     }
 }
-
-/** Tappable list of findings on the exposure screen: logo, title, one summary line, the first data classes (risky ones red) and severity. */
-@Composable
-fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled: Set<String> = emptySet(), target: vip.ringling.recon.domain.ScanInput? = null, showSeverity: Boolean = true, showTags: Boolean = true, onOpen: (Finding) -> Unit) {
-    val sig = ReconTheme.signal
-    HairPanel(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); SignalLabel(trailing) }
-            var all by rememberSaveable(title) { mutableStateOf(false) }
-            val keys = remember(items, target) { items.map { f -> target?.let { vip.ringling.recon.data.HandledRepository.keyOf(it, f) } } }
-            // A long group (a username sweep, a crt.sh dump) is drawn in one go, so it starts short.
-            (if (all || items.size <= GROUP_LIMIT + 5) items else items.take(GROUP_LIMIT)).forEachIndexed { i, f ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
-                val done = keys[i] in handled
-                Row(
-                    Modifier.fillMaxWidth().heightIn(min = 64.dp).alpha(if (done) 0.5f else 1f).clickable(onClickLabel = "Open details") { onOpen(f) }
-                        .semantics { contentDescription = "${f.title}, ${f.severity.name.lowercase()}" }.padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    if (f.imageUrl != null) RemoteImage(f.imageUrl, "Logo", Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit, placeholderIcon = false)
-                    else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(sig.text.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) { Icon(f.module.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(f.title, Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (done) StatusTag("Handled ✓", Tone.SAFE) else if (showSeverity) StatusTag(if (f.severity == Severity.EXPOSED) "Exposed" else "Info", if (f.severity == Severity.EXPOSED) Tone.ALERT else Tone.INFO)
-                        }
-                        Text(f.detail.lineSequence().first(), color = sig.muted, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        if (showTags && f.tags.isNotEmpty()) vip.ringling.recon.ui.components.TagRow(f.tags, f.hotTags)
-                    }
-                }
-            }
-            if (!all && items.size > GROUP_LIMIT + 5) SignalButton("Show all ${items.size}", { all = true }, Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 10.dp), mono = true)
-        }
-    }
-}
-
-private const val GROUP_LIMIT = 25
 
 private sealed interface SheetFor {
     data class Module(val module: ModuleId, val label: String) : SheetFor
