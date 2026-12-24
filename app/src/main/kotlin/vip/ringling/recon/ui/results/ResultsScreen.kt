@@ -109,6 +109,8 @@ data class ResultsActions(
     val onSelect: (Finding) -> Unit = {},
     val onClearSelection: () -> Unit = {},
     val onHandled: (Finding, Boolean) -> Unit = { _, _ -> },
+    /** Marks a breach event in the breach dialog as secured. */
+    val onReview: (Finding, Boolean) -> Unit = { _, _ -> },
     val onFilter: (FindingFilter) -> Unit = {},
     val onSort: (AreaSort) -> Unit = {},
     val onAckRegistry: () -> Unit = {},
@@ -162,7 +164,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
     val exposed = remember(scored) { scored.count { it.severity == Severity.EXPOSED } }; val info = remember(scored) { scored.count { it.severity == Severity.INFO } }
     val nodes = remember(state.findings, state.statuses.keys) { Exposure.nodes(state.findings, state.statuses.keys) }
     val events = remember(state.findings) { Exposure.timeline(state.findings) }
-    val handledKeys = remember(scored) { scored.map { vip.ringling.recon.data.HandledRepository.keyOf(it) } }
+    val handledKeys = remember(scored, state.input) { state.input?.let { t -> scored.map { vip.ringling.recon.data.HandledRepository.keyOf(t, it) } }.orEmpty() }
     val mailGrade = remember(state.findings, input?.type) { if (input?.type == InputType.DOMAIN) vip.ringling.recon.domain.MailGradeBuilder.compute(state.findings) else null }
     val briefing = remember(state.findings, input?.type, state.statuses.keys) { if (state.findings.isEmpty()) null else vip.ringling.recon.domain.BriefingBuilder.build(input?.type, state.findings, state.statuses.keys) }
     val sources = remember(state.findings) { Exposure.breachSources(state.findings) }
@@ -189,7 +191,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
         androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = sig.panel) {
             Column(Modifier.padding(horizontal = 12.dp).padding(bottom = 24.dp)) {
                 if (list.isEmpty()) { SignalLabel(title); Text(empty, color = sig.muted, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 12.dp)) }
-                else Box(Modifier.heightIn(max = 560.dp)) { androidx.compose.foundation.rememberScrollState().let { sc -> Column(Modifier.verticalScroll(sc)) { FindingGroup(title, "${list.size}", list, state.handled) { f -> sheet = null; actions.onFinding(f) } } } }
+                else Box(Modifier.heightIn(max = 560.dp)) { androidx.compose.foundation.rememberScrollState().let { sc -> Column(Modifier.verticalScroll(sc)) { FindingGroup(title, "${list.size}", list, state.handled, state.input) { f -> sheet = null; actions.onFinding(f) } } } }
             }
         }
     }
@@ -282,10 +284,10 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                 }
             }
             if (breaches.isNotEmpty()) item(key = "breaches") {
-                FindingGroup("Breaches", "${breaches.size} · tap for details", breaches, state.handled, onOpen = actions.onFinding)
+                FindingGroup("Breaches", "${breaches.size} · tap for details", breaches, state.handled, state.input, onOpen = actions.onFinding)
             }
             if (others.isNotEmpty()) item(key = "others") {
-                FindingGroup("Other findings", "${others.size}", others, state.handled, onOpen = actions.onFinding)
+                FindingGroup("Other findings", "${others.size}", others, state.handled, state.input, onOpen = actions.onFinding)
             }
             if (steps.isNotEmpty()) item {
                 HairPanel(Modifier.fillMaxWidth()) {
@@ -366,7 +368,7 @@ fun FindingsList(state: ResultsUiState, actions: ResultsActions, modifier: Modif
         state.statuses.keys.sortedBy { it.ordinal }.forEach { m ->
             val list = byModule[m].orEmpty()
             if (list.isEmpty() && state.filter != FindingFilter.ALL) return@forEach
-            if (compact) { if (list.isNotEmpty()) item(key = "m-$m") { FindingGroup(m.label, "${list.size}", list, state.handled, onOpen = actions.onFinding) }; return@forEach }
+            if (compact) { if (list.isNotEmpty()) item(key = "m-$m") { FindingGroup(m.label, "${list.size}", list, state.handled, state.input, onOpen = actions.onFinding) }; return@forEach }
             item(key = "m-$m") {
                 ModuleCard(m, state.statuses[m] ?: ModuleStatus.DONE, list, state.errors[m], state.selectedId, actions.onFinding)
             }
@@ -435,7 +437,7 @@ fun AreaScreen(state: ResultsUiState, actions: ResultsActions, modifier: Modifie
             mapBox(Modifier.weight(1f).fillMaxSize())
             Column(Modifier.width(320.dp).fillMaxSize().background(sig.panel).border(1.dp, sig.hairline)) {
                 visibleRecords.firstOrNull { it.id == state.selectedId }?.let { r ->
-                    SelectedFindingCard(r, vip.ringling.recon.data.HandledRepository.keyOf(r) in state.handled, actions.onOpenFinding, actions.onPin, "Open record", Modifier.padding(start = 12.dp, end = 12.dp, top = contentPadding.calculateTopPadding() + 8.dp), onHandled = null)
+                    SelectedFindingCard(r, handled = false, actions.onOpenFinding, actions.onPin, "Open record", Modifier.padding(start = 12.dp, end = 12.dp, top = contentPadding.calculateTopPadding() + 8.dp), onHandled = null)
                 }
                 if (state.registryAck) {
                     val inset = if (state.selectedId == null) contentPadding.calculateTopPadding() + 8.dp else 8.dp
@@ -610,13 +612,13 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
 
 /** Tappable list of findings on the exposure screen: logo, title, one summary line, the first data classes (risky ones red) and severity. */
 @Composable
-fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled: Set<String> = emptySet(), showSeverity: Boolean = true, showTags: Boolean = true, onOpen: (Finding) -> Unit) {
+fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled: Set<String> = emptySet(), target: vip.ringling.recon.domain.ScanInput? = null, showSeverity: Boolean = true, showTags: Boolean = true, onOpen: (Finding) -> Unit) {
     val sig = ReconTheme.signal
     HairPanel(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel(title); SignalLabel(trailing) }
             var all by rememberSaveable(title) { mutableStateOf(false) }
-            val keys = remember(items) { items.map { vip.ringling.recon.data.HandledRepository.keyOf(it) } }
+            val keys = remember(items, target) { items.map { f -> target?.let { vip.ringling.recon.data.HandledRepository.keyOf(it, f) } } }
             // A long group (a username sweep, a crt.sh dump) is drawn in one go, so it starts short.
             (if (all || items.size <= GROUP_LIMIT + 5) items else items.take(GROUP_LIMIT)).forEachIndexed { i, f ->
                 if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))

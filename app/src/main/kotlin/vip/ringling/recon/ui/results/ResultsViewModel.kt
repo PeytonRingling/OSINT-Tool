@@ -94,5 +94,6 @@ class ResultsViewModel @Inject constructor(
     fun setFilter(f: FindingFilter) { filter.value = f }
     fun setSort(s: AreaSort) { sort.value = s }
     fun stop() = controller.cancel()
-    fun setHandled(f: Finding, on: Boolean) { viewModelScope.launch { handledRepo.set(f, on) } }
+    fun setHandled(f: Finding, on: Boolean) { state.value.input?.let { viewModelScope.launch { handledRepo.set(it, f, on) } } }
+    fun setReview(review: Finding, on: Boolean) { viewModelScope.launch { handledRepo.setReview(review, on) } }
 }

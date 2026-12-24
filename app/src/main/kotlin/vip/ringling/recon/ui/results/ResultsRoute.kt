@@ -42,7 +42,7 @@ fun ResultsRoute(
     LaunchedEffect(hasLocated) { if (hasLocated && main.hasLocationPermission()) main.refreshLocation() }
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { main.refreshLocation() }
     val actions = ResultsActions(
-        onBack = onBack, onExport = { onExport(st) }, onPin = { onPin(st) }, onReport = { onReport(st) }, onFinding = if (wide) { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) } else onFinding, onOpenFinding = onFinding, onSelect = { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) }, onClearSelection = { vm.select(null) }, onHandled = vm::setHandled, onFilter = vm::setFilter, onSort = vm::setSort,
+        onBack = onBack, onExport = { onExport(st) }, onPin = { onPin(st) }, onReport = { onReport(st) }, onFinding = if (wide) { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) } else onFinding, onOpenFinding = onFinding, onSelect = { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) }, onClearSelection = { vm.select(null) }, onHandled = vm::setHandled, onReview = vm::setReview, onFilter = vm::setFilter, onSort = vm::setSort,
         onAckRegistry = vm::ackRegistry, onShowFindings = { showFindings = true }, onStop = vm::stop, onPivot = onPivot,
         onRequestLocation = {
             if (main.hasLocationPermission()) main.refreshLocation()
@@ -88,7 +88,7 @@ fun ExposureWide(st: ResultsUiState, actions: ResultsActions, pad: PaddingValues
         androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.width(320.dp).fillMaxSize().background(sig.panel).border(1.dp, sig.hairline)) {
             val selected = st.findings.firstOrNull { it.id == st.selectedId }
             selected?.let { f ->
-                SelectedFindingCard(f, vip.ringling.recon.data.HandledRepository.keyOf(f) in st.handled, actions.onOpenFinding, actions.onPin, "Open details", androidx.compose.ui.Modifier.padding(start = 12.dp, end = 12.dp, top = pad.calculateTopPadding() + 8.dp), onHandled = { actions.onHandled(f, it) })
+                SelectedFindingCard(f, st.input?.let { vip.ringling.recon.data.HandledRepository.keyOf(it, f) in st.handled } == true, actions.onOpenFinding, actions.onPin, "Open details", androidx.compose.ui.Modifier.padding(start = 12.dp, end = 12.dp, top = pad.calculateTopPadding() + 8.dp), onHandled = { actions.onHandled(f, it) })
             }
             FindingsList(st, actions, Modifier.weight(1f), PaddingValues(top = if (selected == null) pad.calculateTopPadding() else 0.dp, bottom = pad.calculateBottomPadding()), showHeader = false, compact = true)
         }

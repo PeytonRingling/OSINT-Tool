@@ -87,7 +87,7 @@ fun FindingDetail(
     onBack: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(),
     handled: Boolean = false,
-    doneSteps: Set<String> = emptySet(),
+    doneSteps: Set<Int> = emptySet(),
     /** "Show what leaked", for breach findings of an e-mail scan. */
     reveal: (@Composable () -> Unit)? = null,
 ) {

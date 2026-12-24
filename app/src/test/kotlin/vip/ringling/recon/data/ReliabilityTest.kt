@@ -129,6 +129,27 @@ class ReliabilityTest {
         }
     }
 
+    @Test fun aMarkOnTheDetailScreenStaysWithItsTarget() = runBlocking<Unit> {
+        val history = InMemoryHistoryRepository(); val repo = HandledRepository(ctx).apply { clear() }
+        val hit = finding("BREACH-hibp-Adobe", "d", ModuleId.BREACH)
+        listOf("a@b.com", "c@d.com").forEach { history.add(ScanRecord(it, ScanInput(it, InputType.EMAIL), 1, listOf(hit))) }
+        val c = controller(Source(ModuleId.BREACH, InputType.EMAIL) { flowOf(hit) }, history)
+        fun vm(record: String) = DetailViewModel(SavedStateHandle(mapOf("id" to hit.id, "record" to record)), c, history, repo)
+        withTimeout(10_000) {
+            val a = vm("a@b.com"); val b = vm("c@d.com")
+            a.setHandled(hit, true); b.setStep(hit, 1, true, 3)
+            // The view models work on the main thread, which this test is running on.
+            suspend fun until(done: () -> Boolean) { while (!done()) { org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle(); delay(5) } }
+            val collecting = listOf(launch(Dispatchers.Default) { a.handled.collect {} }, launch(Dispatchers.Default) { b.doneSteps.collect {} }, launch(Dispatchers.Default) { b.handled.collect {} })
+            until { a.handled.value && b.doneSteps.value == setOf(1) }
+            assertEquals(false, b.handled.value)
+            collecting.forEach { it.cancel() }
+            assertEquals(setOf(HandledRepository.keyOf(ScanInput("a@b.com", InputType.EMAIL), hit)), repo.handled.first())
+            assertEquals(1, repo.doneSteps.first().size)
+        }
+        repo.clear()
+    }
+
     @Test fun theRevealTargetIsTheAddressOfTheScanTheFindingCameFrom() = runBlocking<Unit> {
         val history = InMemoryHistoryRepository()
         val hit = finding("BREACH-leakcheck", "d", ModuleId.BREACH)

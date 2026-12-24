@@ -21,17 +21,18 @@ class CheckupTest {
     }
 
     @Test fun handledFindingsDropOutAndNothingScannedMeansNoCheckup() {
-        val c = CheckupBuilder.build(listOf(rec("a@x.com", 1, breach("Adobe", "Passwords")))) { it.title == "Adobe" }!!
+        val c = CheckupBuilder.build(listOf(rec("a@x.com", 1, breach("Adobe", "Passwords")))) { it.finding.title == "Adobe" }!!
         assertTrue(c.fixes.isEmpty()); assertEquals(0, c.exposedTotal)
         assertNull(CheckupBuilder.build(emptyList()))
         assertNull(CheckupBuilder.build(listOf(rec("83646", 1, type = InputType.ZIP))))
     }
 
     @Test fun handledFixesMoveToDoneOnlyWhenEveryTargetIsHandled() {
-        val a = rec("a@x.com", 1, breach("Adobe", "Passwords"), breach("Zynga")); val b = rec("b@x.com", 1, breach("Adobe", "Passwords").copy(detail = "other"))
-        val half = CheckupBuilder.build(listOf(a, b)) { it.title == "Adobe" && it.detail == "d" }!!
+        val a = rec("a@x.com", 1, breach("Adobe", "Passwords"), breach("Zynga")); val b = rec("b@x.com", 1, breach("Adobe", "Passwords"))
+        val half = CheckupBuilder.build(listOf(a, b)) { it.finding.title == "Adobe" && it.target == "a@x.com" }!!
         assertTrue(half.done.isEmpty(), "still open for the second address")
-        val c = CheckupBuilder.build(listOf(a, b)) { it.title == "Adobe" }!!
+        assertEquals(listOf("b@x.com"), half.fixes.single { it.title == "Change passwords from Adobe" }.targets)
+        val c = CheckupBuilder.build(listOf(a, b)) { it.finding.title == "Adobe" }!!
         assertEquals(listOf("Change passwords from Adobe"), c.done.map { it.title }); assertEquals(listOf("a@x.com", "b@x.com"), c.done.single().targets)
         assertEquals(listOf("Review details leaked by Zynga"), c.fixes.map { it.title })
         assertEquals(0.5f, c.progress); assertEquals("a@x.com1", c.fixes.single().items.single().recordId)

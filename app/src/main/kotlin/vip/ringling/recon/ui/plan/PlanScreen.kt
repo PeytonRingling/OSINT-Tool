@@ -70,7 +70,7 @@ class PlanViewModel @Inject constructor(plan: ActionPlan, private val handled: H
     val state: StateFlow<PlanUiState> = plan.checkup.map { PlanUiState(true, it, !TemporarySession.active) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), PlanUiState())
 
-    fun mark(fix: CheckupFix, done: Boolean) { viewModelScope.launch { handled.setAll(fix.items.map { it.finding }, done) } }
+    fun mark(fix: CheckupFix, done: Boolean) { viewModelScope.launch { handled.setAll(fix.items.map { it.input to it.finding }, done) } }
 }
 
 @Composable

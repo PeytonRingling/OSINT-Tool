@@ -49,7 +49,7 @@ fun Finding.breachStory(): String = detail.lines().drop(1).filterNot { it.starts
  * Readable breach page: headline numbers, WHAT LEAKED (every data class with a one-line meaning, risky ones in red),
  * WHAT TO DO as numbered steps, the story, then the reference table. Everything comes from the finding; no extra requests.
  */
-fun LazyListScope.breachSections(f: Finding, actions: DetailActions, doneSteps: Set<String> = emptySet()) {
+fun LazyListScope.breachSections(f: Finding, actions: DetailActions, doneSteps: Set<Int> = emptySet()) {
     item(key = "breach-stats") {
         BracketPanel(Modifier.fillMaxWidth()) {
             Row(Modifier.fillMaxWidth().padding(vertical = 14.dp, horizontal = 8.dp)) {
@@ -84,12 +84,11 @@ fun LazyListScope.breachSections(f: Finding, actions: DetailActions, doneSteps: 
     }
     item(key = "breach-todo") {
         val steps = BreachAdvice.forClasses(f.tags)
-        val fk = vip.ringling.recon.data.HandledRepository.keyOf(f)
-        val done = steps.indices.count { "$fk:$it" in doneSteps }
+        val done = steps.indices.count { it in doneSteps }
         Section("What to do", "$done of ${steps.size} done") {
             steps.forEachIndexed { i, s ->
                 if (i > 0) Divider()
-                val ticked = "$fk:$i" in doneSteps
+                val ticked = i in doneSteps
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable(role = androidx.compose.ui.semantics.Role.Checkbox, onClickLabel = if (ticked) "Mark step not done" else "Mark step done") { actions.onStep(f, i, !ticked, steps.size) }.padding(vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

@@ -402,7 +402,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
             ScanRecord("p4", ScanInput("testuser", InputType.USERNAME), NOW, listOf(Finding("IDENTITY-Adobe Portfolio", ModuleId.IDENTITY, "Adobe Portfolio", "Account found", Severity.INFO, url = "https://portfolio.adobe.com/testuser"))),
         )
     }
-    private val plan by lazy { vip.ringling.recon.domain.CheckupBuilder.build(planRecords) { "LinkedIn" in it.title } }
+    private val plan by lazy { vip.ringling.recon.domain.CheckupBuilder.build(planRecords) { "LinkedIn" in it.finding.title } }
 
     @Test fun radar_first_run() = shot("01b_radar_first_run") { expanded, pad ->
         vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(null))
