@@ -2,6 +2,10 @@ package vip.ringling.recon.ui.log
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import vip.ringling.recon.ui.signal.SignalIconButton
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.Icons
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -69,11 +73,12 @@ data class LogActions(
     val onRescanAll: () -> Unit = {},
     val onUndoClear: () -> Unit = {},
     val onPlan: () -> Unit = {},
+    val onHistory: (LogTarget) -> Unit = {},
 )
 
 fun ago(ts: Long, now: Long): String {
     val m = TimeUnit.MILLISECONDS.toMinutes(now - ts); val h = TimeUnit.MILLISECONDS.toHours(now - ts); val d = TimeUnit.MILLISECONDS.toDays(now - ts)
-    return when { m < 1 -> "just now"; m < 60 -> "${m}m ago"; h < 24 -> "${h}h ago"; else -> "${d}d ago" }
+    return when { m < 1 -> "just now"; m < 60 -> "${m}m ago"; h < 24 -> "${h}h ago"; d < 60 -> "${d}d ago"; d < 730 -> "${d / 30}mo ago"; else -> "${d / 365}y ago" }
 }
 
 private fun toneOf(risk: Int) = when (LogMath.riskTone(risk)) { 2 -> Tone.ALERT; 1 -> Tone.INFO; else -> Tone.SAFE }
@@ -109,7 +114,10 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
         ) {
             item {
                 PageHeader("Activity", "Log") {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("${state.scanCount} SCANS\n${state.targets.size} TARGETS", color = sig.muted, textAlign = TextAlign.End, style = ReconType.labelSmall.copy(fontSize = 10.5.sp, letterSpacing = 0.08.sp))
+                        if (state.targets.any { !it.type.countsOnly }) SignalIconButton(Icons.Rounded.Refresh, "Re-scan all targets", actions.onRescanAll)
+                    }
                 }
             }
             state.checkup?.takeIf { it.fixes.isNotEmpty() && q.isEmpty() }?.let { c -> item(key = "checkup") { PlanLink(c, actions.onPlan) } }
@@ -123,14 +131,11 @@ fun LogScreen(state: LogUiState, actions: LogActions, modifier: Modifier = Modif
                     }
                 }
             }
-            if (state.targets.any { !it.type.countsOnly }) item {
-                SignalButton("Re-scan all targets", actions.onRescanAll, Modifier.fillMaxWidth(), mono = true)
-            }
             if (state.scanCount == 0 && state.undoCount == 0) item {
                 Text("Nothing logged yet. Scans are saved on this device only.", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 24.dp, horizontal = 4.dp))
             }
             when (state.mode) {
-                LogMode.BY_TARGET -> items(targets, key = { it.key }) { t -> TargetRow(t, state.now, { actions.onOpenTarget(t) }, { pendingDelete = t }) }
+                LogMode.BY_TARGET -> items(targets, key = { it.key }) { t -> TargetRow(t, state.now, { actions.onOpenTarget(t) }, { actions.onHistory(t) }, { pendingDelete = t }) }
                 LogMode.TIMELINE -> {
                     var lastDay = ""
                     scans.forEach { s ->
@@ -154,16 +159,24 @@ private fun dayBucket(ts: Long, now: Long): String {
     return when { d < 1 -> "Today"; d < 2 -> "Yesterday"; d < 8 -> "This week"; else -> "Earlier" }
 }
 
+/** The score of a scan, the same wherever a scan is listed. */
+@Composable
+internal fun RiskTag(risk: Int) = StatusTag(if (risk == 0) "Clean" else "Risk $risk", toneOf(risk))
+
+/** Areas and names get a count, never a verdict. */
+@Composable
+internal fun RecordsTag(records: Int?) = StatusTag(records?.let { "$it record${if (it == 1) "" else "s"}" } ?: "Area", if (records == null || records == 0) Tone.MUTED else Tone.INFO)
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onDelete: () -> Unit) {
+private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onHistory: () -> Unit, onDelete: () -> Unit) {
     val sig = ReconTheme.signal
     val tone = if (t.isArea) Tone.INFO else toneOf(t.latest.risk)
     val desc = "${t.value}, ${t.type.label}, ${t.scans.size} scan${if (t.scans.size == 1) "" else "s"}, " + if (t.isArea) (t.latest.records?.let { "$it records" } ?: "area scan") else "risk ${t.latest.risk}"
     Row(
         Modifier.fillMaxWidth().heightIn(min = 72.dp).clip(RoundedCornerShape(10.dp)).background(sig.panel.copy(alpha = 0.78f)).border(1.dp, sig.hairline, RoundedCornerShape(10.dp))
             .combinedClickable(onClickLabel = "Open latest results", onLongClickLabel = "Delete this target's scans", onClick = onOpen, onLongClick = onDelete)
-            .semantics { contentDescription = desc; customActions = listOf(CustomAccessibilityAction("Delete this target's scans") { onDelete(); true }) }.padding(horizontal = 12.dp, vertical = 10.dp),
+            .semantics { contentDescription = desc; customActions = listOfNotNull(CustomAccessibilityAction("Show every scan") { onHistory(); true }.takeIf { !t.isArea && t.scans.size > 1 }, CustomAccessibilityAction("Delete this target's scans") { onDelete(); true }) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(sig.text.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
@@ -173,14 +186,14 @@ private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onDelete: () 
         }
         if (t.isArea) {
             // A count, never a verdict: an empty registry search says nothing about how safe a place is.
-            StatusTag(t.latest.records?.let { "$it record${if (it == 1) "" else "s"}" } ?: "Area scan", if (t.latest.records == 0) Tone.MUTED else Tone.INFO)
+            RecordsTag(t.latest.records)
         } else if (t.scans.size > 1) {
-            Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = "Show every scan", onClick = onHistory).heightIn(min = 48.dp), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Sparkline(t.risks, tone, Modifier.size(width = 72.dp, height = 28.dp))
                 Text(LogMath.deltaLabel(t), color = tone.textColor(), style = ReconType.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.06.sp))
             }
         } else {
-            StatusTag(if (t.latest.risk == 0) "Clean · 0" else (if (tone == Tone.ALERT) "Risk" else "Info") + " · ${t.latest.risk}", tone)
+            RiskTag(t.latest.risk)
         }
     }
 }
@@ -198,7 +211,7 @@ private fun ScanRow(s: ScanSnapshot, now: Long, onOpen: () -> Unit) {
             Text(s.value, color = sig.text, style = ReconType.value, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(ago(s.ts, now), color = sig.muted, style = ReconType.labelSmall)
         }
-        if (s.isArea) StatusTag(s.records?.let { "$it records" } ?: "Area", Tone.INFO) else StatusTag("Risk ${s.risk}", toneOf(s.risk))
+        if (s.isArea) RecordsTag(s.records) else RiskTag(s.risk)
     }
 }
 

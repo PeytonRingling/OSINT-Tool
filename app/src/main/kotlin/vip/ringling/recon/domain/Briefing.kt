@@ -29,10 +29,13 @@ object BriefingBuilder {
         val what = type?.label?.lowercase() ?: "target"
         val headline = when {
             scored.isEmpty() && ran.isNotEmpty() -> "Nothing exposed was found for this $what by the sources that ran."
-            exposed > 0 -> "This $what has ${plural(exposed, "exposed finding")} out of ${scored.size} total. Act on the exposed ones first."
+            exposed > 0 -> "This $what has ${plural(exposed, "exposed finding")}" + (if (scored.size > exposed) " and ${scored.size - exposed} for information" else "") + ". Act on the exposed ones first."
             else -> "This $what shows ${plural(scored.size, "finding")}, none of them flagged as exposed."
         }
-        return Briefing(headline, points, Exposure.fixFirst(findings).firstOrNull()?.let { "${it.title}: ${it.detail}" })
+        return Briefing(headline, points, Exposure.fixFirst(findings).firstOrNull()?.let { step ->
+            // A step named after a finding is something to look at, not an instruction.
+            if (scored.any { it.id in step.findingIds && it.title == step.title }) "look at \u201c${step.title}\u201d" else "${step.title}: ${step.detail}"
+        })
     }
 
     private fun monthName(m: Int) = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")[(m - 1).coerceIn(0, 11)]

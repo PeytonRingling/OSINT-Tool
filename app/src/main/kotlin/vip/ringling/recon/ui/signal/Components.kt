@@ -155,11 +155,11 @@ fun LedSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, contentDescr
 
 /** Loadout tile: icon + LED on top, name and one-line detail below. */
 @Composable
-fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, wide: Boolean = false) {
+fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
     val fg = if (armed) sig.signal else Color(0xFF6F786C)
     Column(
-        modifier.heightIn(min = if (wide) 64.dp else 84.dp).clip(RoundedCornerShape(10.dp))
+        modifier.heightIn(min = 84.dp).clip(RoundedCornerShape(10.dp))
             .background(if (armed) sig.signal.copy(alpha = 0.07f) else sig.panel)
             .border(1.dp, if (armed) sig.signal.copy(alpha = 0.45f) else sig.text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Switch, onClickLabel = name, onClick = onClick)
@@ -167,23 +167,12 @@ fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, 
             .padding(12.dp),
         verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        if (wide) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(name, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                    Text(detail, color = sig.muted, style = ReconType.labelSmall.copy(letterSpacing = 0.02.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                Led(armed)
-            }
-        } else {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp)); Led(armed)
-            }
-            Column {
-                Text(name, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                Text(detail, color = sig.muted, style = ReconType.labelSmall.copy(letterSpacing = 0.02.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = fg, modifier = Modifier.size(20.dp)); Led(armed)
+        }
+        Column {
+            Text(name, color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 1)
+            Text(detail, color = sig.muted, style = ReconType.labelSmall.copy(letterSpacing = 0.02.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -305,5 +294,25 @@ fun SignalTextField(
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onGo = { onGo() }),
             modifier = Modifier.fillMaxWidth().semantics { this.contentDescription = description },
         )
+    }
+}
+
+/** Several lines of pasted text, with Paste and Clear. */
+@Composable
+fun SignalTextArea(value: String, onChange: (String) -> Unit, placeholder: String, modifier: Modifier = Modifier) {
+    val sig = ReconTheme.signal
+    val clipboard = androidx.compose.ui.platform.LocalContext.current.getSystemService(android.content.ClipboardManager::class.java)
+    Column(modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(sig.panel).border(1.dp, sig.line, RoundedCornerShape(10.dp))) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 104.dp, max = 220.dp).padding(start = 14.dp, end = 14.dp, top = 14.dp)) {
+            if (value.isEmpty()) Text(placeholder, color = sig.muted, style = ReconType.value.copy(fontSize = 13.sp))
+            androidx.compose.foundation.text.BasicTextField(
+                value, onChange, Modifier.fillMaxWidth().heightIn(min = 90.dp).semantics { contentDescription = placeholder },
+                textStyle = ReconType.value.copy(fontSize = 12.sp, color = sig.text), cursorBrush = androidx.compose.ui.graphics.SolidColor(sig.signal),
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp), horizontalArrangement = Arrangement.End) {
+            if (value.isNotEmpty()) androidx.compose.material3.TextButton({ onChange("") }, Modifier.heightIn(min = 48.dp)) { Text("Clear") }
+            androidx.compose.material3.TextButton({ clipboard?.primaryClip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.let(onChange) }, Modifier.heightIn(min = 48.dp)) { Text("Paste") }
+        }
     }
 }

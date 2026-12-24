@@ -300,3 +300,16 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - **System** = four parts (`SysPart`: Privacy, Sources, Data, App). Other screens open a part with `openSystem(part)` in `ReconApp`. API keys live under Sources: texts say "System → Sources".
 - **Home**: `pastMatches` lists saved targets while typing; tapping one opens its last scan (areas and names, which are never stored, run again).
 - Lab: icon tiles, Paste/Clear on the text boxes, first screenshots (`16*`).
+
+## Several targets, target history, results redesign (added 2026-12-24)
+- **Scan several** (Radar "List" → `ScanSeveralDialog`): `TargetList.parse` (pure) turns a pasted list into at most 25 targets and says what it skipped and why; areas and names never run in a batch, and
+  spaces only separate things that are unmistakably targets, so a person's name can't turn into two username searches. It runs through `ScanController.rescanAll(inputs, fresh = true)`; paid lookups still never run.
+  Batch rows carry `ScanDiff.recordId` (null when nothing was saved) and open that scan.
+- **Target history** (`ui/log/TargetHistoryScreen`, route `HistoryRoute`): every saved scan of one target from History (`TargetHistory`, pure). Opened from a Log row's sparkline and the "since last scan" card.
+  Wording is "Not in this scan", never "removed"; a scan with a failed source lists nothing as missing, and the scan after it says its new rows may be old.
+- **Results**: score row, then Exposed / Info / Clean count cells that open the list they count (those filters leave out findings that aren't `scorable`, so the numbers match), then two tiles (Breach report, Lead graph). `ui/results/FindingsList.kt` is the one findings list (phone and wide): search over title/detail/tags/facts
+  (`matching`), By source / By risk, and an "Other sources" panel that keeps failed, still running and empty apart. Links, notes and offers carry no severity tag. `ModuleCard`, `FindingRow`, `SeverityChip` and the skeletons are gone.
+- **Registry list**: legend and expand/collapse are icon buttons beside the count (find them by content description); the legal notice and the summary share one panel right above the records. The rules for both are unchanged.
+- **Cases**: on a phone the link graph shows on the Targets tab only. The notebook and Evidence Studio have a normal back header.
+- `RiskTag` / `RecordsTag` (`ui/log/LogScreen.kt`) are the only tags for a scan's score or an area's count. `SignalTextArea` is the shared multi-line paste box.
+- **Password maker** (`PasswordMaker`, Lab → Password): `SecureRandom`, no look-alike characters, held in memory only, copied with `sensitiveClip`.

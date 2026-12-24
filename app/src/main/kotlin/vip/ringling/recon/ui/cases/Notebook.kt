@@ -59,9 +59,9 @@ internal fun Notebook(vm: CaseDetailViewModel, save: (String, ByteArray) -> Unit
     )) {
         Surface(Modifier.fillMaxSize(), color = sig.ground, contentColor = sig.text) {
             Column(Modifier.safeDrawingPadding().imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    SignalLabel(if (studio) "Evidence Studio" else "Private notebook", color = sig.signal)
-                    TextButton(onClick = ::dismiss, enabled = !busy) { Text(if (edit != null) "Cancel" else if (studio) "Back" else "Close") }
+                // Cancel is spelled out while an entry is being written, so nobody mistakes the arrow for "save".
+                vip.ringling.recon.ui.signal.SubHeader("Private notebook", if (edit != null) "Entry" else if (studio) "Evidence Studio" else "Notebook", ::dismiss) {
+                    if (edit != null) TextButton(onClick = ::dismiss, enabled = !busy) { Text("Cancel") }
                 }
                 if (entries == null) {
                     Text("Requires an encrypted database and a regular session. Check System → Data.")

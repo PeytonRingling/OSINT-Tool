@@ -3,6 +3,7 @@ package vip.ringling.recon.ui.results
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -30,7 +31,7 @@ fun BriefingCard(b: Briefing, modifier: Modifier = Modifier) {
 
 /** "Since your last scan": risk change plus what is new, so a re-scan answers "what's different?" without opening the Log. */
 @Composable
-fun SinceLastCard(s: vip.ringling.recon.domain.SinceLast, modifier: Modifier = Modifier) {
+fun SinceLastCard(s: vip.ringling.recon.domain.SinceLast, modifier: Modifier = Modifier, onHistory: () -> Unit = {}) {
     val sig = ReconTheme.signal
     val date = java.time.Instant.ofEpochMilli(s.previousTs).atZone(java.time.ZoneId.systemDefault()).toLocalDate().let { "${it.month.name.take(3).lowercase().replaceFirstChar { c -> c.uppercase() }} ${it.dayOfMonth}" }
     val col = when { s.delta > 0 -> sig.alertText; s.delta < 0 -> sig.safeText; else -> sig.muted }
@@ -42,6 +43,7 @@ fun SinceLastCard(s: vip.ringling.recon.domain.SinceLast, modifier: Modifier = M
             if (s.newTitles.size > 4) Text("+ ${s.newTitles.size - 4} more", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             if (!s.changed) Text("Nothing new or gone since then.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
             if (s.incomplete) Text("A source failed this time, so removed findings aren't counted.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            androidx.compose.material3.TextButton(onHistory, Modifier.heightIn(min = 48.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) { Text("See every scan") }
         }
     }
 }

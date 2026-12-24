@@ -116,6 +116,16 @@ class ReliabilityTest {
         assertEquals(BatchState(), c.batch.value)
     }
 
+    @Test fun everyBatchRowPointsAtTheScanItSaved() = runBlocking<Unit> {
+        val history = InMemoryHistoryRepository()
+        val c = controller(Source(ModuleId.DOMAIN, InputType.DOMAIN) { i -> flowOf(finding("DOMAIN-rdap", i.raw)) }, history)
+        c.rescanAll(listOf("a.com", "b.com").map { ScanInput(it, InputType.DOMAIN) }, fresh = true)
+        val done = withTimeout(10_000) { c.batch.first { it.active && !it.running } }
+        assertTrue(done.fresh)
+        done.results.forEach { d -> assertEquals(d.input.raw, history.find(d.recordId!!)!!.input.raw) }
+        assertEquals(2, done.results.map { it.recordId }.toSet().size)
+    }
+
     @Test fun aFindingOpenedFromASavedScanShowsThatScansData() = runBlocking<Unit> {
         val history = InMemoryHistoryRepository()
         history.add(ScanRecord("old", ScanInput("old.com", InputType.DOMAIN), 1, listOf(finding("DOMAIN-rdap", "old.com registration"))))

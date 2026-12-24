@@ -32,6 +32,7 @@ fun ResultsRoute(
     onPin: (state: ResultsUiState) -> Unit,
     onPivot: (String) -> Unit = {},
     onReport: (state: ResultsUiState) -> Unit = {},
+    onHistory: (vip.ringling.recon.domain.ScanInput) -> Unit = {},
     wide: Boolean = false,
 ) {
     val vm: ResultsViewModel = hiltViewModel()
@@ -43,7 +44,7 @@ fun ResultsRoute(
     val permission = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()) { main.refreshLocation() }
     val actions = ResultsActions(
         onBack = onBack, onExport = { onExport(st) }, onPin = { onPin(st) }, onReport = { onReport(st) }, onFinding = if (wide) { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) } else onFinding, onOpenFinding = onFinding, onSelect = { f -> if (st.selectedId == f.id) onFinding(f) else vm.select(f.id) }, onClearSelection = { vm.select(null) }, onHandled = vm::setHandled, onReview = vm::setReview, onFilter = vm::setFilter, onSort = vm::setSort,
-        onAckRegistry = vm::ackRegistry, onShowFindings = { showFindings = true }, onStop = vm::stop, onPivot = onPivot,
+        onAckRegistry = vm::ackRegistry, onShowFindings = { showFindings = true }, onStop = vm::stop, onPivot = onPivot, onHistory = { st.input?.let(onHistory) },
         onRequestLocation = {
             if (main.hasLocationPermission()) main.refreshLocation()
             else permission.launch(arrayOf(android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION))

@@ -9,6 +9,8 @@ data class ScanDiff(
     val newTitles: List<String>,
     val goneCount: Int,
     val failed: Boolean = false,
+    /** The saved scan behind this row; null when it was not saved. */
+    val recordId: String? = null,
 ) {
     val delta: Int? get() = before?.let { after - it }
     val changed: Boolean get() = failed || before == null || delta != 0 || newTitles.isNotEmpty() || goneCount > 0

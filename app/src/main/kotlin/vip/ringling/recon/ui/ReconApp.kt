@@ -170,7 +170,7 @@ fun ReconApp() {
     // Swiped away while running: the scans go on, and the sheet comes back with the results.
     var batchHidden by remember { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(batch.running) { batchHidden = false }
-    if (batch.active && !batchHidden) vip.ringling.recon.ui.log.RescanSheet(batch, onClose = main::dismissBatch, onCancel = main::cancelBatch, onHide = { batchHidden = true })
+    if (batch.active && !batchHidden) vip.ringling.recon.ui.log.RescanSheet(batch, onClose = main::dismissBatch, onCancel = main::cancelBatch, onHide = { batchHidden = true }, onOpen = { id -> main.dismissBatch(); batchHidden = true; nav.navigate("results/$id") { launchSingleTop = true } })
     fun rescan(inputs: List<vip.ringling.recon.domain.ScanInput>) { batchHidden = false; main.rescanAll(inputs) }
     if (showLoadout) {
         val radarState by radarVm.state.collectAsStateWithLifecycle()
@@ -208,7 +208,7 @@ fun ReconApp() {
                                 onOpenTarget = { t -> if (t.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(t.value, t.type)) else nav.navigate("results/${t.latest.id}") { launchSingleTop = true } },
                                 onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") { launchSingleTop = true } },
                                 onDelete = { vm.deleteTarget(it) }, onClearAll = vm::clearAll, onUndoClear = vm::undoClear,
-                                onPlan = { nav.navigate("plan") { launchSingleTop = true } },
+                                onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onHistory = { t -> nav.openHistory(vip.ringling.recon.domain.ScanInput(t.value, t.type)) },
                                 onRescanAll = { rescan(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
                             ),
                             contentPadding = pad,
@@ -360,6 +360,9 @@ fun ReconApp() {
                             vip.ringling.recon.ui.cases.CasesWorkspace(pad, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
                         } else detail()
                     }
+                    composable(vip.ringling.recon.ui.log.HistoryRoute.PATTERN, arguments = vip.ringling.recon.ui.log.HistoryRoute.arguments) {
+                        vip.ringling.recon.ui.log.TargetHistoryRoute(pad, onBack = { nav.back() }, onOpen = { id -> nav.navigate("results/$id") { launchSingleTop = true } }, onRescan = radarVm::rerun)
+                    }
                     composable("plan") {
                         vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } })
                     }
@@ -434,6 +437,8 @@ private fun NavHostController.goTab(tab: Tab) = navigate(tab.route) {
     restoreState = tab != Tab.HOME
 }
 
+private fun NavHostController.openHistory(input: vip.ringling.recon.domain.ScanInput) = navigate(vip.ringling.recon.ui.log.HistoryRoute.of(input)) { launchSingleTop = true }
+
 /** Back, once: a second tap while the screen is still sliding away must not close the one below it too (or leave an empty app). */
 private fun NavHostController.back() {
     if (previousBackStackEntry != null && currentBackStackEntry?.lifecycle?.currentState == androidx.lifecycle.Lifecycle.State.RESUMED) popBackStack()
@@ -446,7 +451,7 @@ fun recordStatuses(r: vip.ringling.recon.domain.ScanRecord) =
 private fun ResultsEntry(nav: NavHostController, actions: ReconActions, pad: PaddingValues, wide: Boolean, recordId: String?, onPin: (vip.ringling.recon.domain.ScanInput) -> Unit) {
     vip.ringling.recon.ui.results.ResultsRoute(
         pad, onBack = { nav.back() }, onFinding = { f -> nav.navigate("finding/${android.net.Uri.encode(f.id)}" + recordId?.let { "?record=${android.net.Uri.encode(it)}" }.orEmpty()) { launchSingleTop = true } },
-        onExport = { st -> st.input?.let { actions.exportScan(it, st.findings) } }, onPin = { st -> st.input?.let(onPin) }, onPivot = actions.detail.onPivot,
+        onExport = { st -> st.input?.let { actions.exportScan(it, st.findings) } }, onPin = { st -> st.input?.let(onPin) }, onPivot = actions.detail.onPivot, onHistory = nav::openHistory,
         onReport = { st -> st.input?.let { i -> val now = System.currentTimeMillis(); if (actions.redacted) actions.buildFile("recon-summary.pdf") { vip.ringling.recon.data.PdfWriter.fromMarkdown(redactedSummary(st.findings)) } else actions.buildFile(vip.ringling.recon.domain.ScanReport.fileName(i, now)) { vip.ringling.recon.data.PdfWriter.fromMarkdown(vip.ringling.recon.domain.ScanReport.markdown(i, st.findings, now), vip.ringling.recon.domain.ScanReport.cover(i, st.findings, now)) } } },
         wide = wide,
     )
@@ -464,12 +469,15 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
     var showAddress by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showAddress) vip.ringling.recon.ui.radar.AddressSearchDialog(onSearch = { q -> showAddress = false; vm.searchAddress(q) }, onDismiss = { showAddress = false })
+    var showSeveral by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
+    val batch by main.batch.collectAsStateWithLifecycle()
+    if (showSeveral) vip.ringling.recon.ui.radar.ScanSeveralDialog(onScan = { list, name -> showSeveral = false; main.scanSeveral(list, name) }, onDismiss = { showSeveral = false }, busy = batch.running)
     val pickPhoto = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri -> uri?.let { vm.analyzePhoto(it.toString()) } }
     vip.ringling.recon.ui.radar.RadarScreen(
         st,
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
-            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
+            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true }, onSeveral = { showSeveral = true },
             onStorageDetails = onStorage,
         ),
         contentPadding = pad, wide = expanded,
