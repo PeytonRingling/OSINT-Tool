@@ -374,6 +374,22 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         FindingDetail(adobe, DetailActions(), onBack = {}, contentPadding = pad)
     }
 
+    @Test fun leak_reveal_card() = shot("07e_leak_reveal_card", tab = null) { _, pad ->
+        FindingDetail(adobe, DetailActions(), onBack = {}, contentPadding = pad, reveal = {
+            vip.ringling.recon.ui.detail.LeakRevealCard(vip.ringling.recon.ui.detail.LeakRevealState(email.raw, hasKey = true, own = true), {}, {})
+        })
+    }
+
+    /** Invented values. */
+    @Test fun leak_reveal_values() = shot("07f_leak_reveal_values", tab = null) { _, _ ->
+        fun v(label: String, value: String, secret: Boolean = false, note: String? = null) = vip.ringling.recon.data.sources.breach.RevealedValue(label, value, secret, note)
+        vip.ringling.recon.ui.detail.RevealedLeaks(email.raw, listOf(
+            vip.ringling.recon.data.sources.breach.RevealedLeak("Example Forum", "2019-01", listOf(v("Password", "example-only", true), v("Username", "alex_example"), v("IP address", "203.0.113.7"))),
+            vip.ringling.recon.data.sources.breach.RevealedLeak("Example Shop", "2016-05", listOf(v("Password hash", "example-only", true, "Scrambled: this is not the password itself."), v("Phone", "555-0100"))),
+            vip.ringling.recon.data.sources.breach.RevealedLeak("Example List", null, emptyList()),
+        ), {})
+    }
+
     private fun snap(id: String, input: ScanInput, ago: Long, risk: Int, exposed: Int = 0, info: Int = 0) =
         vip.ringling.recon.domain.ScanSnapshot(id, input.type, input.raw, NOW - ago, risk, exposed, info, emptyList())
 

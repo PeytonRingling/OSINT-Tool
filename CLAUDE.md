@@ -89,9 +89,9 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 ## Breach detail + map camera (added 2026-10-15)
 - `Finding` also has `facts: List<Fact>` (label/value table in the detail screen) and `hotTags`. HIBP breach findings carry description (HTML stripped),
   dates, counts, domain, verified/sensitive/spam/malware flags, logo, data-class tags and derived advice (`BreachAdvice`); paste findings list each paste;
-  LeakCheck findings list every source+date and which FIELDS were exposed. **Leaked credential VALUES are never displayed or stored** (v2 entries
-  contain them; the mapper reads only source names/dates/field names — tested).
-- LeakCheck keyed v2 (paid; user has a key): parsed tolerantly into per-leak detail (source name/date, per-leak FIELD NAMES, unverified/combo/passwordless flags, `quota`). Shape is from LeakCheck's docs and NOT verified live (no key in the cloud env). The finding's RAW section shows the response with every string masked, so the user can paste a real shape for me to fix parsers + fixture. Values (passwords, emails, IPs…) are never extracted. An opt-in 'reveal values' mode was offered to the user, not built.
+  LeakCheck findings list every source+date and which FIELDS were exposed. **Leaked credential VALUES are never stored and never enter a `Finding`** (v2 entries
+  contain them; the mapper reads only source names/dates/field names — tested). The one place they are shown is "Show what leaked", see below.
+- LeakCheck keyed v2 (paid; user has a key): parsed tolerantly into per-leak detail (source name/date, per-leak FIELD NAMES, unverified/combo/passwordless flags, `quota`). Shape is from LeakCheck's docs and NOT verified live (no key in the cloud env). The finding's RAW section shows the response with every string masked, so the user can paste a real shape for me to fix parsers + fixture. Values (passwords, emails, IPs…) are never extracted. The reveal path (`LeakReveal`) is separate, see below.
 - Map camera: pins stream in while a search runs, so the camera only auto-fits until the user pans/zooms (`userMoved`); pinch zooms around the fingers,
   double-tap zooms in, and inline maps claim two-finger gestures only (one finger scrolls the page) — `oneFingerPan=true` only in the full-screen map.
 
@@ -265,6 +265,14 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
 - Navigation: `NavHostController.back()` (ignores a second tap mid-transition) and `goTab` (Radar is not state-restored). PDFs/reports go through `ReconActions.buildFile` (off the main thread).
 - Results with no scan behind them show "no longer available", never an empty (clean-looking) map. A running scan has a Stop button; swiping the re-scan sheet away only hides it.
 - Text typed into a settings field is local state; the stored value must not be fed straight back into the field.
+
+## Show what leaked (added 2026-12-24, requested by the user)
+- Breach findings of an E-MAIL scan (HIBP records and `BREACH-leakcheck`) get a card (`ui/detail/LeakReveal.kt`) that shows the leaked values from the keyed LeakCheck v2 API.
+  Only for an address the user has marked as their own (`OwnAddresses`: salted hashes in DataStore; in memory during a temporary session), and only after `AppLockPrompt`. Keep both gates; never offer it for
+  phones, usernames or other people's addresses. Rows that name a different address are dropped.
+- Values live only in `LeakRevealViewModel` and are dropped on close, on ON_STOP and when the target changes. `RevealedValue`/`RevealedLeak`/`LeakRevealState` are not data classes, so they never print a value.
+  Never put them in a `Finding`, Room, saved state, clipboard, export, log or error message. The window is its own `Dialog` with `SecureFlagPolicy.SecureOn`.
+- Each tap is a new LeakCheck query. Field names are from LeakCheck's docs: UNVERIFIED with a real key.
 
 ## Encrypted backup + evidence bundle (added 2026-10-28)
 - Backups are always passphrase-encrypted (`BackupCrypto`: PBKDF2-HMAC-SHA256 600k + AES-256-GCM, header bound as AAD, `.recon` file).

@@ -129,6 +129,20 @@ class ReliabilityTest {
         }
     }
 
+    @Test fun theRevealTargetIsTheAddressOfTheScanTheFindingCameFrom() = runBlocking<Unit> {
+        val history = InMemoryHistoryRepository()
+        val hit = finding("BREACH-leakcheck", "d", ModuleId.BREACH)
+        history.add(ScanRecord("old", ScanInput("old@b.com", InputType.EMAIL), 1, listOf(hit)))
+        val c = controller(Source(ModuleId.BREACH, InputType.EMAIL) { flowOf(hit) }, history)
+        withTimeout(10_000) {
+            c.start(ScanInput("live@b.com", InputType.EMAIL))
+            c.session.first { it!!.complete }
+            suspend fun target(vararg args: Pair<String, Any?>) = DetailViewModel(SavedStateHandle(mapOf(*args)), c, history, HandledRepository(ctx)).revealTarget.filterNotNull().first()
+            assertEquals("old@b.com", target("id" to "BREACH-leakcheck", "record" to "old"))
+            assertEquals("live@b.com", target("id" to "BREACH-leakcheck"))
+        }
+    }
+
     @Test fun removingAWatchDuringItsCheckDoesNotBringItBack() = runBlocking<Unit> {
         val db = Room.inMemoryDatabaseBuilder(ctx, HistoryDb::class.java).allowMainThreadQueries().build()
         val repo = WatchRepository(db.watches())

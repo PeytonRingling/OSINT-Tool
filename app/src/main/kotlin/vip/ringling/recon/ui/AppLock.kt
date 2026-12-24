@@ -25,8 +25,8 @@ import androidx.compose.ui.unit.dp
 
 /** Fail closed. Only the framework's successful authentication callback grants access. */
 object AppLockPrompt {
-    fun show(context: Context, onSuccess: () -> Unit, onFail: () -> Unit) {
-        val builder = BiometricPrompt.Builder(context).setTitle("Unlock Recon")
+    fun show(context: Context, onSuccess: () -> Unit, onFail: () -> Unit, title: String = "Unlock Recon") {
+        val builder = BiometricPrompt.Builder(context).setTitle(title)
         if (Build.VERSION.SDK_INT >= 30) {
             builder.setAllowedAuthenticators(BiometricManager.Authenticators.BIOMETRIC_STRONG or BiometricManager.Authenticators.DEVICE_CREDENTIAL)
         } else {
