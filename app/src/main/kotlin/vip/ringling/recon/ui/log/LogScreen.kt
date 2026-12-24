@@ -166,7 +166,7 @@ private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onDelete: () 
             .semantics { contentDescription = desc; customActions = listOf(CustomAccessibilityAction("Delete this target's scans") { onDelete(); true }) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(sig.text.copy(alpha = 0.05f)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
         Column(Modifier.weight(1f)) {
             Text(t.value, color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text("${t.type.label} · ${t.scans.size} scan${if (t.scans.size == 1) "" else "s"} · ${ago(t.latest.ts, now)}", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
@@ -189,7 +189,7 @@ private fun TargetRow(t: LogTarget, now: Long, onOpen: () -> Unit, onDelete: () 
 private fun ScanRow(s: ScanSnapshot, now: Long, onOpen: () -> Unit) {
     val sig = ReconTheme.signal
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(10.dp)).combinedClickableOpen(onOpen)
+        Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(10.dp)).border(1.dp, sig.text.copy(alpha = 0.07f), RoundedCornerShape(10.dp)).combinedClickableOpen(onOpen)
             .semantics { contentDescription = "${s.value}, ${s.type.label}, ${ago(s.ts, now)}" }.padding(horizontal = 12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {

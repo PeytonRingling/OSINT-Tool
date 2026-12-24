@@ -112,7 +112,7 @@ fun StatusTag(text: String, tone: Tone, modifier: Modifier = Modifier) {
 @Composable
 fun SegmentedControl(options: List<String>, selected: Int, onSelect: (Int) -> Unit, modifier: Modifier = Modifier) {
     val sig = ReconTheme.signal
-    Row(modifier.fillMaxWidth().border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(10.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+    Row(modifier.fillMaxWidth().border(1.dp, sig.line, RoundedCornerShape(10.dp)).padding(3.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         options.forEachIndexed { i, label ->
             val on = i == selected
             Box(
@@ -142,8 +142,8 @@ fun LedSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit, contentDescr
         .semantics { this.contentDescription = contentDescription; stateDescription = if (checked) "On" else "Off" }, contentAlignment = Alignment.Center) {
         Box(
             Modifier.size(width = 46.dp, height = 26.dp).clip(RoundedCornerShape(13.dp))
-                .background(if (checked) sig.signal.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
-                .border(1.dp, if (checked) sig.signal.copy(alpha = 0.6f) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(13.dp)),
+                .background(if (checked) sig.signal.copy(alpha = 0.18f) else sig.text.copy(alpha = 0.06f))
+                .border(1.dp, if (checked) sig.signal.copy(alpha = 0.6f) else sig.text.copy(alpha = 0.16f), RoundedCornerShape(13.dp)),
         ) {
             Box(
                 Modifier.align(if (checked) Alignment.CenterEnd else Alignment.CenterStart).padding(3.dp).size(18.dp).clip(CircleShape)
@@ -161,7 +161,7 @@ fun ModuleTile(icon: ImageVector, name: String, detail: String, armed: Boolean, 
     Column(
         modifier.heightIn(min = if (wide) 64.dp else 84.dp).clip(RoundedCornerShape(10.dp))
             .background(if (armed) sig.signal.copy(alpha = 0.07f) else sig.panel)
-            .border(1.dp, if (armed) sig.signal.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
+            .border(1.dp, if (armed) sig.signal.copy(alpha = 0.45f) else sig.text.copy(alpha = 0.10f), RoundedCornerShape(10.dp))
             .clickable(role = Role.Switch, onClickLabel = name, onClick = onClick)
             .semantics { stateDescription = if (armed) "Armed" else "Off"; contentDescription = "$name, $detail" }
             .padding(12.dp),
@@ -210,7 +210,7 @@ fun riskTone(score: Int): Tone = when {
 /** 20-segment tick bar. */
 @Composable
 fun TickBar(filled: Int, total: Int = 20, tone: Tone = Tone.ALERT, modifier: Modifier = Modifier) {
-    val on = tone.fill(); val off = Color.White.copy(alpha = 0.10f)
+    val on = tone.fill(); val off = ReconTheme.signal.text.copy(alpha = 0.10f)
     Row(modifier.fillMaxWidth().height(8.dp).semantics { contentDescription = "$filled of $total" }, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         repeat(total) { i -> Box(Modifier.weight(1f).fillMaxHeight().background(if (i < filled) on else off)) }
     }

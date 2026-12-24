@@ -76,14 +76,14 @@ fun LinkGraph(states: List<CaseTargetState>, edges: List<CaseEdge>, onNode: (Cas
             edges.forEach { e ->
                 val a = px(pos[e.a]); val b = px(pos[e.b])
                 val dash = e.kind == EdgeKind.NONE
-                drawLine(if (dash) Color.White.copy(alpha = 0.28f) else sig.signal, a, b, strokeWidth = (if (dash) 1.4f else 1.6f) * s, pathEffect = if (dash) PathEffect.dashPathEffect(floatArrayOf(4f * s, 5f * s)) else null)
+                drawLine(if (dash) sig.text.copy(alpha = 0.28f) else sig.signal, a, b, strokeWidth = (if (dash) 1.4f else 1.6f) * s, pathEffect = if (dash) PathEffect.dashPathEffect(floatArrayOf(4f * s, 5f * s)) else null)
                 val mid = Offset((a.x + b.x) / 2f, (a.y + b.y) / 2f)
                 val ang = Math.toDegrees(atan2((b.y - a.y).toDouble(), (b.x - a.x).toDouble())).toFloat().let { if (it > 90f) it - 180f else if (it < -90f) it + 180f else it }
                 val label = measurer.measure(e.kind.label, TextStyle(fontFamily = MonoFont, fontSize = (8.5f * s).toSp(), color = if (dash) sig.muted else sig.signal, letterSpacing = (0.8f * s).toSp()))
                 rotate(ang, mid) {
                     val pw = label.size.width + 14f * s; val ph = label.size.height + 5f * s
                     drawRoundRect(sig.panel, Offset(mid.x - pw / 2, mid.y - ph / 2), Size(pw, ph), CornerRadius(4f * s))
-                    drawRoundRect(if (dash) Color.White.copy(alpha = 0.2f) else sig.signal.copy(alpha = 0.4f), Offset(mid.x - pw / 2, mid.y - ph / 2), Size(pw, ph), CornerRadius(4f * s), style = Stroke(1f))
+                    drawRoundRect(if (dash) sig.text.copy(alpha = 0.2f) else sig.signal.copy(alpha = 0.4f), Offset(mid.x - pw / 2, mid.y - ph / 2), Size(pw, ph), CornerRadius(4f * s), style = Stroke(1f))
                     drawText(label, topLeft = Offset(mid.x - label.size.width / 2f, mid.y - label.size.height / 2f))
                 }
             }

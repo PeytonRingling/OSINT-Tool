@@ -147,7 +147,7 @@ fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modif
             }
             if (!dense) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 c.file.targets.take(6).forEach { t ->
-                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(16.dp)) }
+                    Box(Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).border(1.dp, sig.text.copy(alpha = 0.12f), RoundedCornerShape(6.dp)), contentAlignment = Alignment.Center) { Icon(t.type.icon(), null, tint = sig.muted, modifier = Modifier.size(16.dp)) }
                 }
                 Text(
                     (if (c.file.targets.isEmpty()) "NO TARGETS" else "${c.file.targets.size} TARGET${if (c.file.targets.size == 1) "" else "S"}") + if (c.status == CaseStatus.AREA) " · NO SCORE FOR AREAS" else "",
@@ -160,7 +160,7 @@ fun CaseCard(c: CaseView, onOpen: (CaseView) -> Unit, modifier: Modifier = Modif
             }
             if (c.status != CaseStatus.AREA && c.status != CaseStatus.UNSCANNED) {
                 Row(Modifier.padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(Color.White.copy(alpha = 0.08f))) {
+                    Box(Modifier.weight(1f).height(6.dp).clip(RoundedCornerShape(3.dp)).background(sig.text.copy(alpha = 0.08f))) {
                         Box(Modifier.fillMaxWidth((c.exposure ?: 0) / 100f).height(6.dp).background(tone.let { if (it == Tone.ALERT) sig.alert else if (it == Tone.SAFE) sig.safe else sig.info }))
                     }
                     Text("${c.exposed} EXPOSED", color = tone.textColor(), style = ReconType.value.copy(fontSize = 10.5.sp))
