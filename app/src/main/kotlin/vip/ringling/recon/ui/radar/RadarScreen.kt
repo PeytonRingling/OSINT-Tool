@@ -29,7 +29,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.AddCircleOutline
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Badge
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -73,7 +74,8 @@ data class RadarActions(
     val onTarget: (RadarTarget) -> Unit = {},
     val onLoadout: () -> Unit = {},
     val onPhoto: () -> Unit = {},
-    val onNewCase: () -> Unit = {},
+    val onBreaches: () -> Unit = {},
+    val onPlan: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
     val onStorageDetails: () -> Unit = {},
@@ -91,6 +93,8 @@ fun typeLabel(t: InputType?): String = t?.label ?: "none"
 fun RadarScreen(
     state: RadarUiState, actions: RadarActions, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), wide: Boolean = false,
     storage: vip.ringling.recon.data.PrivacyCheck.StorageWarning? = null,
+    /** Null while the saved scans are still being read. */
+    standing: Standing? = null,
 ) {
     val sig = ReconTheme.signal
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.08f), androidx.compose.ui.graphics.Color.Transparent), radius = 900f))) {
@@ -106,6 +110,7 @@ fun RadarScreen(
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     TargetDock(state, actions)
+                    standing?.let { StandingCard(it, actions.onPlan) }
                     ActionButtons(actions)
                     SignalLabel("Recent targets", Modifier.padding(top = 6.dp, start = 2.dp))
                     state.targets.take(8).forEach { RecentRow(it, actions.onTarget) }
@@ -118,8 +123,11 @@ fun RadarScreen(
                 storage?.let { StorageBanner(it, actions.onStorageDetails, Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     RadarHeader(state, actions, Modifier.padding(horizontal = 20.dp))
-                    RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().aspectRatio(390f / 420f))
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 4.dp)) { ActionButtons(actions) }
+                    RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().aspectRatio(390f / 412f))
+                    Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        standing?.let { StandingCard(it, actions.onPlan) }
+                        ActionButtons(actions)
+                    }
                 }
                 Column(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp)) { TargetDock(state, actions) }
             }
@@ -196,15 +204,57 @@ fun TargetDock(state: RadarUiState, actions: RadarActions, modifier: Modifier = 
     }
 }
 
+/** Where the user stands: the highest score, the next fix and how many are left. */
+@Composable
+private fun StandingCard(standing: Standing, onPlan: () -> Unit) {
+    val sig = ReconTheme.signal
+    val c = standing.checkup
+    if (c == null) {
+        HairPanel(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("See where you stand", color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+                Text("Scan your e-mail address below. Fixes from every scan collect here.", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+            }
+        }
+        return
+    }
+    val next = c.fixes.firstOrNull()
+    HairPanel(Modifier.fillMaxWidth()) {
+        Row(
+            Modifier.fillMaxWidth().clickable(onClickLabel = "Open action plan", onClick = onPlan).padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            vip.ringling.recon.ui.signal.RiskNumeral(c.worstRisk, size = 52, showSuffix = false)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                SignalLabel(if (next == null) "Highest risk" else "Next step · ${c.fixes.size} to do")
+                Text(next?.title ?: "No open fixes in your scans", color = if (next?.urgent == true) sig.alertText else sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                if (c.done.isNotEmpty()) vip.ringling.recon.ui.signal.ProgressLine(c.progress, Modifier.padding(top = 4.dp))
+            }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+        }
+    }
+}
+
 @Composable
 private fun ActionButtons(actions: RadarActions) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SignalButton("Photo meta", actions.onPhoto, Modifier.weight(1f), icon = Icons.Outlined.Image)
-        SignalButton("New case", actions.onNewCase, Modifier.weight(1f), icon = Icons.Outlined.AddCircleOutline)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        QuickAction("Name", "Name search", Icons.Outlined.Badge, actions.onPerson, Modifier.weight(1f))
+        QuickAction("Address", "Address search", Icons.Outlined.Home, actions.onAddress, Modifier.weight(1f))
+        QuickAction("Photo", "Photo metadata", Icons.Outlined.Image, actions.onPhoto, Modifier.weight(1f))
+        QuickAction("Breaches", "Breach feed", Icons.Outlined.NewReleases, actions.onBreaches, Modifier.weight(1f))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        SignalButton("Name search", actions.onPerson, Modifier.weight(1f), icon = Icons.Outlined.Badge, mono = true)
-        SignalButton("Address search", actions.onAddress, Modifier.weight(1f), icon = Icons.Outlined.Home, mono = true)
+}
+
+@Composable
+private fun QuickAction(label: String, description: String, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val sig = ReconTheme.signal
+    Column(
+        modifier.heightIn(min = 64.dp).clip(RoundedCornerShape(10.dp)).background(sig.panel.copy(alpha = 0.78f)).border(1.dp, sig.line, RoundedCornerShape(10.dp))
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick).semantics(mergeDescendants = true) { contentDescription = description }.padding(vertical = 10.dp, horizontal = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
+    ) {
+        Icon(icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+        SignalLabel(label, color = sig.text, small = true)
     }
 }
 

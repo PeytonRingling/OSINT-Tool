@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -252,6 +253,27 @@ fun PageHeader(kicker: String, title: String, modifier: Modifier = Modifier, tra
             Text(title, color = ReconTheme.signal.text, style = ReconType.pageTitle)
         }
         Box(Modifier.padding(bottom = 8.dp)) { trailing() }
+    }
+}
+
+/** Header of a screen opened on top of a tab: back, a mono kicker and the serif title. */
+@Composable
+fun SubHeader(kicker: String, title: String, onBack: () -> Unit, modifier: Modifier = Modifier, trailing: @Composable () -> Unit = {}) {
+    Row(modifier.fillMaxWidth().heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        SignalIconButton(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+        Column(Modifier.weight(1f)) {
+            SignalLabel(kicker, color = ReconTheme.signal.signal, small = true)
+            Text(title, color = ReconTheme.signal.text, style = ReconType.pageTitle.copy(fontSize = 28.sp, lineHeight = 30.sp), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        trailing()
+    }
+}
+
+/** Thin rounded progress bar, 0..1. */
+@Composable
+fun ProgressLine(progress: Float, modifier: Modifier = Modifier, tone: Tone = Tone.SIGNAL) {
+    Box(modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(2.dp)).background(ReconTheme.signal.ledOff)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(progress.coerceIn(0f, 1f)).background(tone.fill()))
     }
 }
 

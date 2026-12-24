@@ -141,6 +141,19 @@ class CorrectnessTest {
     @Test fun aMissingKeyNoticeDoesNotRaiseTheScore() =
         assertEquals(0, RiskScore.compute(listOf(Finding("BREACH-hibp-nokey", ModuleId.BREACH, "No key", "d", Severity.INFO))))
 
+    @Test fun anExposedProfileOrDnsSettingIsNeverPasswordAdvice() {
+        val leak = Finding("BREACH-leakcheck", ModuleId.BREACH, "LeakCheck", "2 dumps", Severity.INFO)
+        val profile = Finding("IDENTITY-GitHub", ModuleId.IDENTITY, "GitHub", "Profile exists", Severity.EXPOSED)
+        assertEquals(listOf("GitHub"), Exposure.fixFirst(listOf(leak, profile)).map { it.title })
+        val dmarc = Finding("DOMAIN-dmarc", ModuleId.DOMAIN, "DMARC · p=none", "v=DMARC1; p=none — monitoring only, spoofed mail is still delivered.", Severity.EXPOSED)
+        assertEquals("Monitoring only, spoofed mail is still delivered.", Exposure.fixFirst(listOf(dmarc)).single().detail)
+    }
+
+    @Test fun anEmptyAreaSearchIsACountNotAVerdict() {
+        val t = vip.ringling.recon.domain.RadarTarget(vip.ringling.recon.domain.ScanInput("83301", InputType.ZIP), 0, 0, 1, 1, null)
+        assertEquals(false, t.clean); assertEquals("0 RECORDS", vip.ringling.recon.ui.radar.blipStatus(t)); assertEquals("ZIP 83301, 0 records", vip.ringling.recon.ui.radar.blipDescription(t))
+    }
+
     @Test fun passwordAdviceOnlyForExposedCredentials() {
         fun breach(id: String, hot: String) = Finding(id, ModuleId.BREACH, id, "d", Severity.EXPOSED, tags = listOf(hot), hotTags = setOf(hot))
         val steps = Exposure.fixFirst(listOf(breach("a", "Passwords"), breach("b", "Phone numbers")))

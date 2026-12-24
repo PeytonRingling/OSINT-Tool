@@ -49,9 +49,12 @@ import vip.ringling.recon.ui.map.MapLayerState
 import vip.ringling.recon.ui.map.LocalPinMode
 import vip.ringling.recon.data.settings.PinMode
 import vip.ringling.recon.ui.components.LocalUserLocation
+import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.ModuleId
 import vip.ringling.recon.domain.ModuleStatus
 import vip.ringling.recon.domain.ScanInput
+import vip.ringling.recon.domain.ScanRecord
+import vip.ringling.recon.domain.Severity
 import vip.ringling.recon.domain.ScanSession
 import vip.ringling.recon.ui.AppShell
 import vip.ringling.recon.ui.ReconActions
@@ -160,7 +163,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
 
     @Test fun radar_idle() = shot("01_radar_idle") { expanded, pad ->
-        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded)
+        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(targets = radarTargets), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan))
     }
 
     @Test fun radar_typing() = shot("02_radar_typing") { expanded, pad ->
@@ -169,7 +172,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
                 query = "test.user@example.com", detected = InputType.EMAIL,
                 modules = listOf(ModuleId.BREACH, ModuleId.IDENTITY, ModuleId.EMAILINTEL, ModuleId.CODE), targets = radarTargets,
             ),
-            vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded,
+            vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(plan),
         )
     }
 
@@ -390,6 +393,38 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         ), {})
     }
 
+    /** Two addresses share a breach, a domain has a mail problem, and one breach is already dealt with. */
+    private val planRecords by lazy {
+        listOf(
+            ScanRecord("p1", ScanInput("test.user@example.com", InputType.EMAIL), NOW, hibpSamples),
+            ScanRecord("p2", ScanInput("test.user2@example.com", InputType.EMAIL), NOW, hibpSamples.filter { "Adobe" in it.title }),
+            ScanRecord("p3", domain, NOW, domainDone.findings),
+            ScanRecord("p4", ScanInput("testuser", InputType.USERNAME), NOW, listOf(Finding("IDENTITY-Adobe Portfolio", ModuleId.IDENTITY, "Adobe Portfolio", "Account found", Severity.INFO, url = "https://portfolio.adobe.com/testuser"))),
+        )
+    }
+    private val plan by lazy { vip.ringling.recon.domain.CheckupBuilder.build(planRecords) { "LinkedIn" in it.title } }
+
+    @Test fun radar_first_run() = shot("01b_radar_first_run") { expanded, pad ->
+        vip.ringling.recon.ui.radar.RadarScreen(vip.ringling.recon.ui.radar.RadarUiState(), vip.ringling.recon.ui.radar.RadarActions(), contentPadding = pad, wide = expanded, standing = vip.ringling.recon.ui.radar.Standing(null))
+    }
+
+    @Test fun action_plan() = shot("13_action_plan", tab = null) { _, pad ->
+        vip.ringling.recon.ui.plan.PlanScreen(vip.ringling.recon.ui.plan.PlanUiState(true, plan), {}, { _, _ -> }, {}, contentPadding = pad)
+    }
+
+    private val feedState by lazy {
+        val list = vip.ringling.recon.data.BreachFeedRepository.parse(vip.ringling.recon.data.fixture("hibp_samples.json"))
+        vip.ringling.recon.ui.breaches.BreachFeedUiState(false, null, vip.ringling.recon.domain.BreachFeedBuilder.build(list, planRecords))
+    }
+
+    @Test fun breach_feed_yours() = shot("14_breach_feed_yours", tab = null) { _, pad ->
+        vip.ringling.recon.ui.breaches.BreachFeedScreen(feedState, {}, {}, {}, {}, contentPadding = pad)
+    }
+
+    @Test fun breach_feed_latest() = shot("14b_breach_feed_latest", tab = null) { _, pad ->
+        vip.ringling.recon.ui.breaches.BreachFeedScreen(feedState.copy(feed = feedState.feed!!.copy(yours = emptyList(), stale = emptyList())), {}, {}, {}, {}, contentPadding = pad)
+    }
+
     private fun snap(id: String, input: ScanInput, ago: Long, risk: Int, exposed: Int = 0, info: Int = 0) =
         vip.ringling.recon.domain.ScanSnapshot(id, input.type, input.raw, NOW - ago, risk, exposed, info, emptyList())
 
@@ -403,7 +438,7 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
     )
 
     @Test fun log_by_target() = shot("09_log", tab = Tab.HISTORY) { _, pad ->
-        LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW), LogActions(), contentPadding = pad)
+        LogScreen(LogUiState(vip.ringling.recon.domain.LogMath.targets(logSnapshots), logSnapshots.sortedByDescending { it.ts }, LogMode.BY_TARGET, NOW, checkup = plan), LogActions(), contentPadding = pad)
     }
 
     @Test fun log_timeline() = shot("09b_log_timeline", tab = Tab.HISTORY) { _, pad ->

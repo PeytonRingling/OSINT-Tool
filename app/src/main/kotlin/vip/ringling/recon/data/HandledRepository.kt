@@ -43,6 +43,12 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
         context.handledStore.edit { p -> p[key] = (p[key] ?: emptySet()).let { if (on) it + id else it - id } }
     }
 
+    suspend fun setAll(findings: List<Finding>, on: Boolean) {
+        if (TemporarySession.active) return
+        val ids = findings.map { keyOf(it) }.toSet()
+        context.handledStore.edit { p -> p[key] = (p[key] ?: emptySet()).let { if (on) it + ids else it - ids } }
+    }
+
     companion object {
         private const val HEX = "0123456789abcdef"
         /** Stable key from the finding's module, id, title and detail. */

@@ -207,6 +207,7 @@ fun ReconApp() {
                                 onOpenTarget = { t -> if (t.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(t.value, t.type)) else nav.navigate("results/${t.latest.id}") { launchSingleTop = true } },
                                 onOpenScan = { sn -> if (sn.isArea) radarVm.rerun(vip.ringling.recon.domain.ScanInput(sn.value, sn.type)) else nav.navigate("results/${sn.id}") { launchSingleTop = true } },
                                 onDelete = { vm.deleteTarget(it) }, onClearAll = vm::clearAll, onUndoClear = vm::undoClear,
+                                onPlan = { nav.navigate("plan") { launchSingleTop = true } },
                                 onRescanAll = { rescan(st.targets.map { t -> vip.ringling.recon.domain.ScanInput(t.value, t.type) }) },
                             ),
                             contentPadding = pad,
@@ -341,9 +342,8 @@ fun ReconApp() {
                         )
                     }
                     composable(Tab.CASES.route) {
-                        val newCase by main.newCaseRequested.collectAsStateWithLifecycle()
-                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, main::consumeNewCase, null, { id -> nav.navigate("cases/$id") }) {}
-                        else vip.ringling.recon.ui.cases.CasesRoute(pad, newCase, main::consumeNewCase) { id -> nav.navigate("cases/$id") { launchSingleTop = true } }
+                        if (expanded) vip.ringling.recon.ui.cases.CasesWorkspace(pad, null, { id -> nav.navigate("cases/$id") }) {}
+                        else vip.ringling.recon.ui.cases.CasesRoute(pad) { id -> nav.navigate("cases/$id") { launchSingleTop = true } }
                     }
                     composable("cases/{id}") { entry ->
                         val id = entry.arguments?.getString("id")
@@ -356,9 +356,15 @@ fun ReconApp() {
                             )
                         }
                         if (expanded) {
-                            val newCase by main.newCaseRequested.collectAsStateWithLifecycle()
-                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, newCase, main::consumeNewCase, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
+                            vip.ringling.recon.ui.cases.CasesWorkspace(pad, id, { cid -> nav.navigate("cases/$cid") { popUpTo(Tab.CASES.route) } }, detail)
                         } else detail()
+                    }
+                    composable("plan") {
+                        vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } })
+                    }
+                    composable("breaches") {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        vip.ringling.recon.ui.breaches.BreachFeedRoute(pad, onBack = { nav.back() }, onRescan = ::rescan, onOpenLink = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
                     }
                     composable("settings/sites") { vip.ringling.recon.ui.settings.SitesRoute(pad, onBack = { nav.back() }) }
                     composable("cases/{id}/changes") { vip.ringling.recon.ui.cases.CaseTimelineRoute(pad, actions, onBack = { nav.back() }) }
@@ -395,13 +401,13 @@ fun AppShell(
     useRail: Boolean,
     snackbar: SnackbarHostState,
     onTab: (Tab) -> Unit,
-    armed: Int = 11,
+    armed: Int = vip.ringling.recon.domain.ModuleId.entries.size,
     onLoadout: () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
     if (useRail) {
         Row(Modifier.fillMaxSize()) {
-            ReconRail(selected ?: Tab.HOME, onTab, armed, 11, onLoadout)
+            ReconRail(selected ?: Tab.HOME, onTab, armed, vip.ringling.recon.domain.ModuleId.entries.size, onLoadout)
             Scaffold(
                 Modifier.weight(1f), containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(snackbar) },
@@ -446,6 +452,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val vm: vip.ringling.recon.ui.radar.RadarViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val st by vm.state.collectAsStateWithLifecycle()
+    val standing by vm.standing.collectAsStateWithLifecycle()
     val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
@@ -456,11 +463,11 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         st,
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
-            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onNewCase = { main.requestNewCase(); nav.goTab(Tab.CASES) }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
+            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
             onStorageDetails = { nav.goTab(Tab.SETTINGS) },
         ),
         contentPadding = pad, wide = expanded,
-        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db),
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing,
     )
 }
 
