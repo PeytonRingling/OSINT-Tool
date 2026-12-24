@@ -15,7 +15,7 @@ object ScanReport {
         appendLine(); appendLine("## Summary")
         appendLine("- Risk: ${RiskScore.compute(findings)}/100 (${Exposure.headline(RiskScore.compute(findings))})")
         appendLine("- ${b.headline}")
-        b.points.forEach { appendLine("- $it") }
+        (b.points + b.modules).forEach { appendLine("- $it") }
         b.firstStep?.let { appendLine("- Start with: $it") }
         MailGradeBuilder.compute(findings)?.takeIf { input.type == InputType.DOMAIN }?.let { g ->
             appendLine(); appendLine("## E-mail spoofing protection: grade ${g.letter} (${g.score}/100)")
@@ -36,7 +36,7 @@ object ScanReport {
         val risk = RiskScore.compute(findings); val b = BriefingBuilder.build(input.type, findings, findings.map { it.module }.toSet())
         return vip.ringling.recon.data.PdfWriter.Cover(
             "Recon // Scan report", input.raw, "${input.type.label} · ${Instant.ofEpochMilli(nowMillis).toString().take(10)}",
-            risk.toString(), "Risk · ${Exposure.headline(risk)}", listOf(b.headline) + b.points.take(3),
+            risk.toString(), "Risk · ${Exposure.headline(risk)}", listOf(b.headline) + (b.points + b.modules).take(3),
             "Compiled on-device from public sources. Matches by name or handle do not prove the same person.",
         )
     }

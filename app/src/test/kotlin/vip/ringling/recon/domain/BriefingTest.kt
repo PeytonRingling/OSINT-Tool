@@ -13,6 +13,8 @@ class BriefingTest {
         assertTrue(b.points.first().contains("2 data breaches from 2013 to 2019"), b.points.first())
         assertTrue(b.points.any { it.startsWith("Most recent: Zynga") })
         assertTrue(b.firstStep != null)
+        val both = BriefingBuilder.build(InputType.USERNAME, listOf(breach("Adobe", Severity.EXPOSED, "Oct 4, 2013"), Finding("IDENTITY-GitHub", ModuleId.IDENTITY, "GitHub", "d", Severity.INFO)), setOf(ModuleId.BREACH, ModuleId.IDENTITY))
+        assertTrue(both.points.none { "Identity" in it }); assertEquals(listOf("Identity: 1 finding."), both.modules)
     }
 
     @Test fun cleanScansSaySoAndFailuresAreAdmitted() {

@@ -232,7 +232,12 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
             }
             if (since != null && !state.running) item(key = "since") { SinceLastCard(since, onHistory = actions.onHistory) }
             if (mailGrade != null) item(key = "mailgrade") { MailGradeCard(mailGrade) }
-            if (briefing != null) item(key = "briefing") { BriefingCard(briefing) }
+            if (briefing != null) item(key = "briefing") {
+                val step = steps.firstOrNull()
+                BriefingCard(briefing, onFirstStep = step?.takeIf { it.findingIds.isNotEmpty() }?.let { s ->
+                    { scored.filter { it.id in s.findingIds }.singleOrNull()?.let(actions.onFinding) ?: run { sheet = SheetFor.Step(s) } }
+                })
+            }
             item {
                 BracketPanel(Modifier.fillMaxWidth()) {
                     Column {
