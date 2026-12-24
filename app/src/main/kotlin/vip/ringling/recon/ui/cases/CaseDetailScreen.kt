@@ -114,7 +114,7 @@ fun CaseDetailScreen(
                     HairPanel(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(horizontal = 14.dp, vertical = 2.dp)) {
                             c.pivots.forEachIndexed { i, p ->
-                                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
                                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     Column(Modifier.weight(1f)) {
                                         Text(p.title, color = sig.text, style = MaterialTheme.typography.titleSmall)

@@ -52,7 +52,7 @@ class VirusTotal @Inject constructor(private val http: Http, private val keys: A
             when (code) {
                 200 -> parse(body, page)?.let { VtResult.Found(it) } ?: VtResult.Failed("VirusTotal returned an unexpected response.")
                 404 -> VtResult.Unknown(page)
-                401, 403 -> VtResult.Failed("VirusTotal rejected the API key. Check it under System → API keys.")
+                401, 403 -> VtResult.Failed("VirusTotal rejected the API key. Check it under System → Sources.")
                 429 -> VtResult.Failed("VirusTotal rate limit reached (free keys allow 4 lookups a minute). Try again shortly.")
                 else -> VtResult.Failed("VirusTotal returned HTTP $code.")
             }

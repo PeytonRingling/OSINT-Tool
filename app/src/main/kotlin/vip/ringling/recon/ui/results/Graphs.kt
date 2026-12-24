@@ -161,13 +161,13 @@ fun BreachTimeline(events: List<TimelineEvent>, modifier: Modifier = Modifier, o
         if (events.isEmpty()) return@Canvas
         val axisY = size.height * 0.4f
         val pad = 15f * density
-        drawLine(Color.White.copy(alpha = 0.18f), Offset(0f, axisY), Offset(size.width, axisY))
+        drawLine(sig.text.copy(alpha = 0.18f), Offset(0f, axisY), Offset(size.width, axisY))
         val lo = events.minOf { it.monthIndex }; val hi = events.maxOf { it.monthIndex }
         fun xOf(m: Int) = if (hi == lo) size.width / 2f else pad + (m - lo).toFloat() / (hi - lo) * (size.width - 2 * pad)
         var lastLabelEnd = -1000f
         events.forEachIndexed { i, e ->
             val x = xOf(e.monthIndex)
-            drawLine(Color.White.copy(alpha = 0.18f), Offset(x, axisY - 4f * density), Offset(x, axisY + 4f * density))
+            drawLine(sig.text.copy(alpha = 0.18f), Offset(x, axisY - 4f * density), Offset(x, axisY + 4f * density))
             drawCircle(if (e.severity == Severity.EXPOSED) sig.alert else sig.info, if (i == events.lastIndex) 6f * density else 5f * density, Offset(x, axisY))
             val text = "${monthName(e.month).uppercase()} ${(e.year % 100).toString().padStart(2, '0')}"
             val m = measurer.measure(text, TextStyle(fontFamily = MonoFont, fontSize = 8.5.sp, color = sig.muted))

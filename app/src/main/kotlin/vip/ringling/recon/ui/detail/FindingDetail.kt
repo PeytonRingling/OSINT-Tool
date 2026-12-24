@@ -1,7 +1,6 @@
 package vip.ringling.recon.ui.detail
 
 import vip.ringling.recon.domain.pinSeverity
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,25 +17,26 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
-import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.foundation.clickable
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import vip.ringling.recon.domain.Export
 import vip.ringling.recon.domain.Finding
 import vip.ringling.recon.domain.ModuleId
@@ -51,10 +51,16 @@ import vip.ringling.recon.ui.components.RemoteImage
 import vip.ringling.recon.ui.components.distanceLabel
 import vip.ringling.recon.ui.map.MapPin
 import vip.ringling.recon.ui.map.TileMap
+import vip.ringling.recon.ui.signal.HairPanel
+import vip.ringling.recon.ui.signal.SignalButton
+import vip.ringling.recon.ui.signal.SignalIconButton
+import vip.ringling.recon.ui.signal.SignalLabel
+import vip.ringling.recon.ui.signal.StatusTag
+import vip.ringling.recon.ui.signal.Tone
+import vip.ringling.recon.ui.signal.tone
 import vip.ringling.recon.ui.theme.ReconTheme
+import vip.ringling.recon.ui.theme.ReconType
 import vip.ringling.recon.ui.components.ConfidenceMeter
-import vip.ringling.recon.ui.components.RiskRing
-import vip.ringling.recon.ui.components.SeverityChip
 import vip.ringling.recon.ui.components.icon
 import vip.ringling.recon.ui.components.sharedFinding
 
@@ -72,12 +78,6 @@ data class DetailActions(
     val onEvidence: (Finding) -> Unit = {},
 )
 
-private fun Finding.weight() = when (severity) {
-    Severity.EXPOSED -> 82
-    Severity.INFO -> 38
-    Severity.CLEAN -> 6
-}
-
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun FindingDetail(
@@ -91,7 +91,7 @@ fun FindingDetail(
     /** "Show what leaked", for breach findings of an e-mail scan. */
     reveal: (@Composable () -> Unit)? = null,
 ) {
-    val cs = MaterialTheme.colorScheme
+    val sig = ReconTheme.signal
     val isBreach = finding.isBreachRecord()
     LazyColumn(
         modifier.fillMaxSize(),
@@ -100,66 +100,21 @@ fun FindingDetail(
             top = contentPadding.calculateTopPadding() + 8.dp,
             bottom = contentPadding.calculateBottomPadding() + 24.dp,
         ),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        if (onBack != null) {
-            item {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back") }
-            }
-        }
         item {
-            Surface(
-                Modifier.fillMaxWidth().sharedFinding(finding.id),
-                shape = MaterialTheme.shapes.extraLarge,
-                color = cs.surfaceContainer,
-            ) {
-                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(finding.module.icon(), null, tint = cs.primary, modifier = Modifier.size(20.dp))
-                        Text(finding.module.label.uppercase(), style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant)
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (finding.module != ModuleId.REGISTRY && finding.imageUrl != null) {
-                                RemoteImage(finding.imageUrl, "Logo", Modifier.size(56.dp).clip(MaterialTheme.shapes.small), contentScale = ContentScale.Fit, placeholderIcon = false)
-                            }
-                            Text(finding.title, style = MaterialTheme.typography.headlineLarge, color = cs.onSurface)
-                            if (!finding.neutral) SeverityChip(finding.severity)
-                        }
-                        if (!finding.neutral) RiskRing(finding.weight(), size = 104.dp, stroke = 11.dp, caption = "WEIGHT")
-                    }
-                    finding.confidence?.takeIf { finding.imageLargeUrl == null && finding.module != ModuleId.REGISTRY }?.let { ConfidenceMeter(it) }
-                    if (finding.module == ModuleId.REGISTRY) {
-                        vip.ringling.recon.ui.results.RegistryVerification(null, detail = true)
-                        if (vip.ringling.recon.domain.APPROXIMATE_TAG in finding.tags) {
-                            Text("Approximate pin · the address could not be placed precisely. Verify the original record.", color = cs.error)
-                        }
-                        RemoteImage(
-                            finding.imageLargeUrl ?: finding.imageUrl, "Photo of ${finding.title}",
-                            Modifier.fillMaxWidth().height(if (finding.imageLargeUrl ?: finding.imageUrl != null) 260.dp else 72.dp).clip(MaterialTheme.shapes.medium), contentScale = ContentScale.Fit,
-                        )
-                    }
-                    if (finding.tags.isNotEmpty() && !isBreach) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            finding.tags.forEach { tag ->
-                                val hot = tag in finding.hotTags
-                                Text(
-                                    tag, style = MaterialTheme.typography.labelMedium,
-                                    color = if (hot) ReconTheme.severity.exposed else cs.onSurfaceVariant,
-                                    modifier = Modifier.clip(RoundedCornerShape(50))
-                                        .background(if (hot) ReconTheme.severity.exposedContainer else cs.surfaceContainerHighest)
-                                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-                    distanceLabel(finding)?.let { Text("$it ${vip.ringling.recon.ui.components.distanceSuffix(finding)}", style = MaterialTheme.typography.titleMedium, color = cs.primary) }
-                }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (onBack != null) SignalIconButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back", onBack)
+                Icon(finding.module.icon(), null, tint = sig.signal, modifier = Modifier.size(18.dp))
+                SignalLabel(finding.module.label, Modifier.weight(1f))
+                SignalIconButton(Icons.Rounded.ContentCopy, "Copy", { actions.onCopy(finding) })
+                SignalIconButton(Icons.Rounded.Share, "Share", { actions.onShare(finding) })
             }
         }
+        item { Hero(finding, isBreach) }
         reveal?.let { item(key = "reveal") { it() } }
-        if (isBreach) breachSections(finding, actions, doneSteps) else item {
-            DetailText(finding.detail, Modifier.padding(horizontal = 8.dp))
+        if (isBreach) breachSections(finding, actions, doneSteps) else if (finding.detail.isNotBlank() && !finding.detailRepeatsFacts()) item {
+            DetailText(finding.detail)
         }
         if (finding.pivots.isNotEmpty()) item { PivotsCard(finding.pivots, actions.onPivot) }
         if (finding.links.isNotEmpty()) item { LinksCard(finding.links, actions.onOpenUrl) }
@@ -171,89 +126,87 @@ fun FindingDetail(
                         pins = listOf(MapPin(finding.id, g, finding.pinSeverity(), finding.title)), me = LocalUserLocation.current,
                         selectedId = finding.id, onPinClick = {}, modifier = Modifier.fillMaxWidth().height(220.dp),
                     )
-                    OutlinedButton(onClick = { actions.onOpenMap(g) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                        Icon(Icons.Rounded.Map, null, Modifier.size(18.dp)); Text("Open in Maps", Modifier.padding(start = 8.dp))
-                    }
+                    SignalButton("Open in Maps", { actions.onOpenMap(g) }, Modifier.fillMaxWidth(), icon = Icons.Rounded.Map)
                 }
             }
         }
-        finding.url?.takeIf { !isBreach }?.let { url ->
-            item {
-                OutlinedButton(onClick = { actions.onOpenUrl(url) }, modifier = Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp))
-                    Text(url.removePrefix("https://").take(42), Modifier.padding(start = 8.dp), maxLines = 1)
-                }
-            }
-        }
+        if (finding.module == ModuleId.REGISTRY) item(key = "verify") { vip.ringling.recon.ui.results.RegistryVerification(null, detail = true) }
+        finding.url?.takeIf { !isBreach }?.let { url -> item(key = "url") { LinksCard(listOf(vip.ringling.recon.domain.Link(url.removePrefix("https://"), url)), actions.onOpenUrl) } }
         finding.paid?.let { paid ->
             item(key = "paid") {
                 PaidActionCard(paid, onConfirmed = { actions.onRunPaid(finding); onBack?.invoke() })
             }
         }
-        item {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!finding.neutral && finding.severity != Severity.CLEAN) FilledTonalButton(onClick = { actions.onHandled(finding, !handled) }, Modifier.heightIn(min = 48.dp)) {
-                    Text(if (handled) "Handled ✓ (undo)" else "Mark as handled")
-                }
-                FilledTonalButton(onClick = { actions.onCopy(finding) }, Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.ContentCopy, null, Modifier.size(18.dp)); Text("Copy", Modifier.padding(start = 8.dp))
-                }
-                FilledTonalButton(onClick = { actions.onShare(finding) }, Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.Share, null, Modifier.size(18.dp)); Text("Share", Modifier.padding(start = 8.dp))
-                }
-                // Registry records can't be exported: a saved file of registrants is a compiled list (Idaho Code §74-120).
-                if (Export.exportable(finding) && finding.severity != Severity.CLEAN) FilledTonalButton(onClick = { actions.onEvidence(finding) }, Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp)); Text("Evidence PDF", Modifier.padding(start = 8.dp))
-                }
-                if (Export.exportable(finding)) FilledTonalButton(onClick = { actions.onExport(finding) }, Modifier.heightIn(min = 48.dp)) {
-                    Icon(Icons.Rounded.FileDownload, null, Modifier.size(18.dp)); Text("Export JSON", Modifier.padding(start = 8.dp))
-                }
+        // Registry records can't be exported: a saved file of registrants is a compiled list (Idaho Code §74-120).
+        val markable = !finding.neutral && finding.severity != Severity.CLEAN
+        if (markable || Export.exportable(finding)) item(key = "actions") {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (markable) SignalButton(if (handled) "Handled ✓ · undo" else "Mark as handled", { actions.onHandled(finding, !handled) }, Modifier.weight(1f), filled = !handled)
+                if (Export.exportable(finding)) SaveButton(finding, actions, if (markable) Modifier else Modifier.fillMaxWidth())
             }
         }
-        item {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("RAW", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
-                Box(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.medium).background(cs.surfaceContainerLow).padding(16.dp)) {
-                    SelectionContainer {
-                        Text(
-                            finding.raw.ifBlank { "—" },
-                            style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                            color = cs.onSurfaceVariant,
-                        )
-                    }
-                }
+        if (finding.raw.isNotBlank()) item(key = "raw") { RawCard(finding.raw) }
+    }
+}
+
+/** An account's one-line summary is built from its first facts, which the details table shows in full. */
+private fun Finding.detailRepeatsFacts() = facts.isNotEmpty() && detail == facts.take(2).joinToString(" · ") { "${it.label}: ${it.value}" }
+
+/** What the finding is, in one look: title, severity and tags, plus the photo and distance of a registry record. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun Hero(finding: Finding, isBreach: Boolean) {
+    val sig = ReconTheme.signal
+    val registry = finding.module == ModuleId.REGISTRY
+    Column(Modifier.fillMaxWidth().sharedFinding(finding.id), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            if (!registry && finding.imageUrl != null) RemoteImage(finding.imageUrl, "Logo", Modifier.size(56.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Fit, placeholderIcon = false)
+            Text(finding.title, Modifier.weight(1f), color = sig.text, style = ReconType.pageTitle.copy(fontSize = 36.sp, lineHeight = 38.sp))
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (!finding.neutral) StatusTag(finding.severity.label, finding.severity.tone())
+            if (!isBreach) finding.tags.sortedBy { it !in finding.hotTags }.forEach { StatusTag(it, if (it in finding.hotTags) Tone.ALERT else Tone.MUTED) }
+        }
+        finding.confidence?.takeIf { finding.imageLargeUrl == null && !registry }?.let { ConfidenceMeter(it) }
+        distanceLabel(finding)?.let { Text("$it ${vip.ringling.recon.ui.components.distanceSuffix(finding)}", style = MaterialTheme.typography.titleMedium, color = sig.signal) }
+        if (registry) {
+            if (vip.ringling.recon.domain.APPROXIMATE_TAG in finding.tags) {
+                Text("Approximate pin · the address could not be placed precisely. Verify the original record.", color = sig.alertText, style = MaterialTheme.typography.bodyMedium)
             }
+            val photo = finding.imageLargeUrl ?: finding.imageUrl
+            RemoteImage(
+                photo, "Photo of ${finding.title}",
+                Modifier.fillMaxWidth().height(if (photo != null) 260.dp else 72.dp).clip(RoundedCornerShape(10.dp)), contentScale = ContentScale.Fit,
+            )
         }
     }
 }
 
 @Composable
-fun EmptyDetailPane(modifier: Modifier = Modifier) {
-    val cs = MaterialTheme.colorScheme
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(32.dp)) {
-            RiskRing(0, size = 132.dp, stroke = 12.dp, caption = "IDLE")
-            Text("Select a result", style = MaterialTheme.typography.headlineSmall, color = cs.onSurface)
-            Text("Details, raw data and export options appear here.", style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
+private fun SaveButton(finding: Finding, actions: DetailActions, modifier: Modifier) {
+    if (finding.severity == Severity.CLEAN) { SignalButton("Save JSON", { actions.onExport(finding) }, modifier, icon = Icons.Rounded.FileDownload); return }
+    var open by remember { mutableStateOf(false) }
+    Box(modifier) {
+        SignalButton("Save", { open = true }, Modifier.fillMaxWidth().takeIf { modifier != Modifier } ?: Modifier, icon = Icons.Rounded.FileDownload)
+        androidx.compose.material3.DropdownMenu(open, { open = false }, containerColor = ReconTheme.signal.panel) {
+            androidx.compose.material3.DropdownMenuItem({ Text("Evidence PDF") }, { open = false; actions.onEvidence(finding) })
+            androidx.compose.material3.DropdownMenuItem({ Text("JSON data") }, { open = false; actions.onExport(finding) })
         }
     }
 }
 
+/** The source's own answer, closed until asked for. */
 @Composable
-private fun FactsCard(facts: List<vip.ringling.recon.domain.Fact>) {
-    val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("DETAILS", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cs.surfaceContainer) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
-                facts.forEachIndexed { i, f ->
-                    if (i > 0) androidx.compose.material3.HorizontalDivider(color = cs.outlineVariant.copy(alpha = 0.4f))
-                    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                        Text(f.label, Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurfaceVariant)
-                        Text(f.value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                    }
-                }
+private fun RawCard(raw: String) {
+    val sig = ReconTheme.signal
+    var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    HairPanel(Modifier.fillMaxWidth()) {
+        Column {
+            Row(Modifier.fillMaxWidth().clickable(onClickLabel = if (open) "Collapse" else "Expand") { open = !open }.heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                SignalLabel("Raw data", Modifier.weight(1f))
+                Icon(if (open) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore, null, tint = sig.muted)
             }
+            if (open) SelectionContainer(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)) { Text(raw, color = sig.muted, style = ReconType.value.copy(fontSize = 12.sp)) }
         }
     }
 }
@@ -277,41 +230,42 @@ private fun DetailText(detail: String, modifier: Modifier = Modifier) {
     }
 }
 
+@Composable
+private fun FactsCard(facts: List<vip.ringling.recon.domain.Fact>) {
+    val sig = ReconTheme.signal
+    Section("Details", null) {
+        facts.forEachIndexed { i, f ->
+            if (i > 0) Divider()
+            Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                Text(f.label, Modifier.weight(0.42f), style = MaterialTheme.typography.bodyMedium, color = sig.muted)
+                Text(f.value, Modifier.weight(0.58f), style = MaterialTheme.typography.bodyMedium, color = sig.text)
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun PivotsCard(pivots: List<vip.ringling.recon.domain.Pivot>, onPivot: (String) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("SEARCH NEXT", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            pivots.forEach { p ->
-                androidx.compose.material3.AssistChip(
-                    onClick = { onPivot(p.query) }, label = { Text(p.label) },
-                    leadingIcon = { Icon(Icons.Rounded.Search, null, Modifier.size(18.dp)) },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                )
-            }
+    Section("Search next", null) {
+        FlowRow(Modifier.padding(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            pivots.forEach { p -> SignalButton(p.label, { onPivot(p.query) }, icon = Icons.Rounded.Search) }
         }
     }
 }
 
 @Composable
 private fun LinksCard(links: List<vip.ringling.recon.domain.Link>, onOpen: (String) -> Unit) {
-    val cs = MaterialTheme.colorScheme
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("OPEN IN BROWSER", style = MaterialTheme.typography.labelMedium, color = cs.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp))
-        Surface(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.medium, color = cs.surfaceContainer) {
-            Column {
-                links.forEachIndexed { i, l ->
-                    if (i > 0) androidx.compose.material3.HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = cs.outlineVariant.copy(alpha = 0.4f))
-                    Row(
-                        Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${l.label}") { onOpen(l.url) }.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(l.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = cs.onSurface)
-                        Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = cs.onSurfaceVariant)
-                    }
-                }
+    val sig = ReconTheme.signal
+    Section("Open in browser", null) {
+        links.forEachIndexed { i, l ->
+            if (i > 0) Divider()
+            Row(
+                Modifier.fillMaxWidth().clickable(onClickLabel = "Open ${l.label}") { onOpen(l.url) }.heightIn(min = 52.dp).padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(l.label, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = sig.text, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, null, Modifier.size(18.dp), tint = sig.muted)
             }
         }
     }

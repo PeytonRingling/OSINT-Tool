@@ -24,6 +24,13 @@ data class RadarTarget(
     val clean: Boolean get() = !isArea && risk == 0
 }
 
+/** Earlier targets that match what is being typed, so a saved scan can be reopened instead of run again. */
+fun pastMatches(query: String, targets: List<RadarTarget>, limit: Int = 3): List<RadarTarget> {
+    val q = query.trim().removePrefix("@").lowercase()
+    if (q.length < 2) return emptyList()
+    return targets.filter { q in it.input.raw.lowercase() }.sortedWith(compareByDescending<RadarTarget> { it.input.raw.lowercase().startsWith(q) }.thenByDescending { it.lastScanMillis }).take(limit)
+}
+
 data class Blip(val target: RadarTarget, val x: Double, val y: Double)
 
 /** Geometry shared by the radar canvas and its tests, in the design's 390 × 420 space (centre 195,210; outer ring 192). */

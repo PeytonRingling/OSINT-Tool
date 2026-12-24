@@ -260,7 +260,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     Column(Modifier.padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 4.dp)) {
                         Row(Modifier.fillMaxWidth().padding(end = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel("Breach sources checked"); SignalLabel("${sources.size}") }
                         sources.forEachIndexed { i, sc ->
-                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
                             val target = sc.findingId?.let { id -> state.findings.firstOrNull { it.id == id } }
                             val listable = sc.findingIds.isNotEmpty()
                             Row(
@@ -294,7 +294,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                     Column(Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 4.dp)) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) { SignalLabel("Fix first"); SignalLabel("${steps.size} steps") }
                         steps.forEachIndexed { i, st ->
-                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                            if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
                             Row(
                                 Modifier.fillMaxWidth().heightIn(min = 54.dp).let { m -> if (st.findingIds.isEmpty()) m else m.clickable(onClickLabel = "Show affected findings") { sheet = SheetFor.Step(st) } }.padding(vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -575,7 +575,7 @@ fun RegistryRow(f: Finding, me: GeoPoint?, selected: Boolean, onOpen: (() -> Uni
     val sig = ReconTheme.signal
     val dist = distanceMeters(me, f)
     Column(Modifier.fillMaxWidth().background(if (selected) sig.signal.copy(alpha = 0.07f) else Color.Transparent)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 72.dp).clickable(onClickLabel = "Open record", onClick = onClick).semantics { contentDescription = "${f.title}, ${f.detail.lineSequence().first()}" }.padding(vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -621,7 +621,7 @@ fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled:
             val keys = remember(items, target) { items.map { f -> target?.let { vip.ringling.recon.data.HandledRepository.keyOf(it, f) } } }
             // A long group (a username sweep, a crt.sh dump) is drawn in one go, so it starts short.
             (if (all || items.size <= GROUP_LIMIT + 5) items else items.take(GROUP_LIMIT)).forEachIndexed { i, f ->
-                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.07f)))
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.text.copy(alpha = 0.07f)))
                 val done = keys[i] in handled
                 Row(
                     Modifier.fillMaxWidth().heightIn(min = 64.dp).alpha(if (done) 0.5f else 1f).clickable(onClickLabel = "Open details") { onOpen(f) }
@@ -629,7 +629,7 @@ fun FindingGroup(title: String, trailing: String, items: List<Finding>, handled:
                     verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     if (f.imageUrl != null) RemoteImage(f.imageUrl, "Logo", Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit, placeholderIcon = false)
-                    else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(Color.White.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) { Icon(f.module.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
+                    else Box(Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)).background(sig.text.copy(alpha = 0.06f)), contentAlignment = Alignment.Center) { Icon(f.module.icon(), null, tint = sig.muted, modifier = Modifier.size(20.dp)) }
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(f.title, Modifier.weight(1f), color = sig.text, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis)

@@ -66,7 +66,6 @@ import vip.ringling.recon.ui.components.LocalUserLocation
 import vip.ringling.recon.ui.map.LocalMapLayer
 import vip.ringling.recon.ui.map.MapLayerState
 import vip.ringling.recon.ui.components.SharedScopes
-import vip.ringling.recon.ui.detail.EmptyDetailPane
 import vip.ringling.recon.ui.detail.FindingDetail
 import vip.ringling.recon.data.update.UpdateState
 import vip.ringling.recon.domain.Finding
@@ -111,12 +110,14 @@ fun ReconApp() {
     val snackbar = remember { SnackbarHostState() }
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val preferences by main.settings.collectAsStateWithLifecycle()
+    var systemPart by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf<vip.ringling.recon.ui.settings.SysPart?>(null) }
+    fun openSystem(part: vip.ringling.recon.ui.settings.SysPart) { systemPart = part; nav.goTab(Tab.SETTINGS) }
     val due = preferences.backupDue(System.currentTimeMillis())
     var reminded by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     LaunchedEffect(due) {
         if (due && !reminded) {
             reminded = true
-            if (snackbar.showSnackbar("Encrypted backup due", actionLabel = "Open System") == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
+            if (snackbar.showSnackbar("Encrypted backup due", actionLabel = "Open System") == androidx.compose.material3.SnackbarResult.ActionPerformed) openSystem(vip.ringling.recon.ui.settings.SysPart.DATA)
         }
     }
     // A link shared into Recon opens the Lab's link inspector.
@@ -128,7 +129,7 @@ fun ReconApp() {
     LaunchedEffect((updateState as? UpdateState.Available)?.info?.build) {
         val u = updateState as? UpdateState.Available ?: return@LaunchedEffect
         val r = snackbar.showSnackbar("Update available: build ${u.info.build}", actionLabel = "View", withDismissAction = true)
-        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) nav.goTab(Tab.SETTINGS)
+        if (r == androidx.compose.material3.SnackbarResult.ActionPerformed) openSystem(vip.ringling.recon.ui.settings.SysPart.APP)
     }
     val backStack by nav.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
@@ -164,7 +165,7 @@ fun ReconApp() {
         vip.ringling.recon.ui.cases.NewCaseDialog(onDismiss = { newCaseFor = null }, onCreate = { name -> main.createCaseWith(name, input); newCaseFor = null })
     }
     val firstRun by main.firstRun.collectAsStateWithLifecycle()
-    if (firstRun) vip.ringling.recon.ui.settings.WelcomeDialog(onSetupKeys = { main.dismissWelcome(); nav.goTab(Tab.SETTINGS) }, onSkip = main::dismissWelcome)
+    if (firstRun) vip.ringling.recon.ui.settings.WelcomeDialog(onSetupKeys = { main.dismissWelcome(); openSystem(vip.ringling.recon.ui.settings.SysPart.SOURCES) }, onSkip = main::dismissWelcome)
     val batch by main.batch.collectAsStateWithLifecycle()
     // Swiped away while running: the scans go on, and the sheet comes back with the results.
     var batchHidden by remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -193,7 +194,7 @@ fun ReconApp() {
                     popExitTransition = { fadeOut(tween(90)) },
                 ) {
                     composable(Tab.HOME.route) {
-                        RadarRoute(nav, expanded, pad, onLoadout = { showLoadout = true })
+                        RadarRoute(nav, expanded, pad, onStorage = { openSystem(vip.ringling.recon.ui.settings.SysPart.DATA) }, onLoadout = { showLoadout = true })
                     }
                     composable("results") { ResultsEntry(nav, actions, pad, expanded, null) { pinInput = it } }
                     composable("results/{id}") { entry -> ResultsEntry(nav, actions, pad, expanded, entry.arguments?.getString("id")) { pinInput = it } }
@@ -338,7 +339,7 @@ fun ReconApp() {
                                 onExportBackup = { exportPass = true },
                                 onImportBackup = { picker.launch(arrayOf("application/json", "text/plain", "*/*")) },
                                 onTestRoute = vm::testRoute, onRetention = vm::setRetention, onAutoRescan = vm::setAutoRescan, onWipe = vm::wipeEverything, onOpsec = vm::setOpsec, onSecureScreen = vm::setSecureScreen, onReminders = vm::setReminders, onLockDelay = vm::setLockDelay, onWidget = vm::setWidget, onTemporary = { enabled -> radarVm.onQueryChange(""); vm.setTemporary(enabled) }, onRedaction = vm::setRedaction, onSites = { nav.navigate("settings/sites") }),
-                            contentPadding = pad,
+                            openPart = systemPart, onOpened = { systemPart = null }, contentPadding = pad,
                         )
                     }
                     composable(Tab.CASES.route) {
@@ -361,6 +362,10 @@ fun ReconApp() {
                     }
                     composable("plan") {
                         vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } })
+                    }
+                    composable("cleanup") {
+                        val ctx = androidx.compose.ui.platform.LocalContext.current
+                        vip.ringling.recon.ui.cleanup.CleanupRoute(pad, onBack = { nav.back() }, onOpen = { u -> LinkOpener.openOrCopy(ctx, u)?.let { scope.launch { snackbar.showSnackbar(it) } } })
                     }
                     composable("breaches") {
                         val ctx = androidx.compose.ui.platform.LocalContext.current
@@ -448,11 +453,12 @@ private fun ResultsEntry(nav: NavHostController, actions: ReconActions, pad: Pad
 }
 
 @Composable
-private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingValues, onLoadout: () -> Unit) {
+private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingValues, onStorage: () -> Unit, onLoadout: () -> Unit) {
     val main: MainViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val vm: vip.ringling.recon.ui.radar.RadarViewModel = hiltViewModel(androidx.activity.compose.LocalActivity.current as androidx.activity.ComponentActivity)
     val st by vm.state.collectAsStateWithLifecycle()
     val standing by vm.standing.collectAsStateWithLifecycle()
+    val toCleanUp by vm.toCleanUp.collectAsStateWithLifecycle()
     val db by vip.ringling.recon.data.db.DbEncryption.statusFlow.collectAsStateWithLifecycle()
     var showPerson by androidx.compose.runtime.saveable.rememberSaveable { androidx.compose.runtime.mutableStateOf(false) }
     if (showPerson) vip.ringling.recon.ui.radar.PersonSearchDialog(onSearch = { showPerson = false; vm.searchPerson(it) }, onDismiss = { showPerson = false })
@@ -463,11 +469,11 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         st,
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
-            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
-            onStorageDetails = { nav.goTab(Tab.SETTINGS) },
+            onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true },
+            onStorageDetails = onStorage,
         ),
         contentPadding = pad, wide = expanded,
-        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing,
+        storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, toCleanUp = toCleanUp,
     )
 }
 

@@ -107,7 +107,7 @@ private fun ExposureLine(values: List<Int>, color: Color, modifier: Modifier) {
         val pad = 6f * density
         fun x(i: Int) = if (values.size == 1) size.width - pad else pad + i.toFloat() / (values.size - 1) * (size.width - 2 * pad)
         fun y(v: Int) = 4f * density + (1f - v.coerceIn(0, 100) / 100f) * (size.height - 8f * density)
-        drawLine(Color.White.copy(alpha = 0.1f), Offset(0f, size.height - 2f), Offset(size.width, size.height - 2f))
+        drawLine(sig.text.copy(alpha = 0.1f), Offset(0f, size.height - 2f), Offset(size.width, size.height - 2f))
         if (values.size > 1) drawPath(Path().apply { values.forEachIndexed { i, v -> if (i == 0) moveTo(x(i), y(v)) else lineTo(x(i), y(v)) } }, color, style = Stroke(1.8f * density, join = StrokeJoin.Round))
         values.forEachIndexed { i, v ->
             if (i == values.lastIndex) drawCircle(color, 3.5f * density, Offset(x(i), y(v)))

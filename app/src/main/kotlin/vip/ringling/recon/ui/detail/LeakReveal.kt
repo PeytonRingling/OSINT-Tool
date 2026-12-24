@@ -164,7 +164,7 @@ fun LeakRevealCard(state: LeakRevealState, onOwn: (Boolean) -> Unit, onReveal: (
             SignalLabel("The leaked data itself")
             val body = MaterialTheme.typography.bodyMedium
             when {
-                !state.hasKey -> Text("To see the actual passwords and details that leaked, add a paid LeakCheck key under System → API keys. Have I Been Pwned only says which kinds of data leaked.", color = sig.muted, style = body)
+                !state.hasKey -> Text("To see the actual passwords and details that leaked, add a paid LeakCheck key under System → Sources. Have I Been Pwned only says which kinds of data leaked.", color = sig.muted, style = body)
                 !state.own -> {
                     Text("Recon can show the actual passwords and details LeakCheck has for this address, if it is yours.", color = sig.muted, style = body)
                     SignalButton("This is my address", { confirm = true }, Modifier.fillMaxWidth())

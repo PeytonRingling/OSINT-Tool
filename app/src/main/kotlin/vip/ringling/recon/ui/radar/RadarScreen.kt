@@ -30,6 +30,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.Badge
@@ -76,6 +78,7 @@ data class RadarActions(
     val onPhoto: () -> Unit = {},
     val onBreaches: () -> Unit = {},
     val onPlan: () -> Unit = {},
+    val onCleanup: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
     val onStorageDetails: () -> Unit = {},
@@ -95,6 +98,7 @@ fun RadarScreen(
     storage: vip.ringling.recon.data.PrivacyCheck.StorageWarning? = null,
     /** Null while the saved scans are still being read. */
     standing: Standing? = null,
+    toCleanUp: Int = 0,
 ) {
     val sig = ReconTheme.signal
     Box(modifier.fillMaxSize().background(Brush.radialGradient(listOf(sig.signal.copy(alpha = 0.08f), androidx.compose.ui.graphics.Color.Transparent), radius = 900f))) {
@@ -112,6 +116,7 @@ fun RadarScreen(
                     TargetDock(state, actions)
                     standing?.let { StandingCard(it, actions.onPlan) }
                     ActionButtons(actions)
+                    CleanupRow(toCleanUp, actions.onCleanup)
                     SignalLabel("Recent targets", Modifier.padding(top = 6.dp, start = 2.dp))
                     state.targets.take(8).forEach { RecentRow(it, actions.onTarget) }
                 }
@@ -124,9 +129,10 @@ fun RadarScreen(
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                     RadarHeader(state, actions, Modifier.padding(horizontal = 20.dp))
                     RadarCanvas(state.targets, actions.onTarget, Modifier.fillMaxWidth().aspectRatio(390f / 412f))
-                    Column(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Column(Modifier.padding(horizontal = 16.dp).padding(top = 4.dp, bottom = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         standing?.let { StandingCard(it, actions.onPlan) }
                         ActionButtons(actions)
+                        CleanupRow(toCleanUp, actions.onCleanup)
                     }
                 }
                 Column(Modifier.padding(horizontal = 16.dp).padding(top = 6.dp)) { TargetDock(state, actions) }
@@ -195,6 +201,19 @@ fun TargetDock(state: RadarUiState, actions: RadarActions, modifier: Modifier = 
                     contentAlignment = Alignment.Center,
                 ) { Icon(Icons.AutoMirrored.Rounded.ArrowForward, "Run scan", tint = sig.onSignal, modifier = Modifier.size(20.dp)) }
             }
+            state.matches.forEach { t ->
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 4.dp).clip(RoundedCornerShape(8.dp)).clickable(onClickLabel = if (t.isArea) "Search again" else "Open last scan") { actions.onTarget(t) }.heightIn(min = 48.dp).padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(Icons.Outlined.History, null, tint = sig.muted, modifier = Modifier.size(18.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.input.raw, color = sig.text, style = ReconType.value.copy(fontSize = 13.sp), maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                        Text(if (t.isArea) "Search again" else "Open last scan", color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall)
+                    }
+                    StatusTag(blipStatus(t), if (t.isArea) Tone.MUTED else vip.ringling.recon.ui.signal.riskTone(t.risk))
+                }
+            }
             if (state.modules.isNotEmpty()) {
                 androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     state.modules.forEach { StatusTag(shortNames[it] ?: it.label, Tone.SIGNAL) }
@@ -230,6 +249,19 @@ private fun StandingCard(standing: Standing, onPlan: () -> Unit) {
                 Text(next?.title ?: "No open fixes in your scans", color = if (next?.urgent == true) sig.alertText else sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
                 if (c.done.isNotEmpty()) vip.ringling.recon.ui.signal.ProgressLine(c.progress, Modifier.padding(top = 4.dp))
             }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+        }
+    }
+}
+
+@Composable
+private fun CleanupRow(count: Int, onClick: () -> Unit) {
+    val sig = ReconTheme.signal
+    HairPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Open clean up", onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Icon(Icons.Outlined.CleaningServices, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+            Text("Clean up", color = sig.text, style = androidx.compose.material3.MaterialTheme.typography.titleSmall)
+            Text(when (count) { 0 -> "Old accounts and data brokers"; 1 -> "1 account to review"; else -> "$count accounts to review" }, Modifier.weight(1f), color = sig.muted, style = androidx.compose.material3.MaterialTheme.typography.bodySmall, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
         }
     }
