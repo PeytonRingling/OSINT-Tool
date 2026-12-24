@@ -72,13 +72,13 @@ class PhoneScreenTest {
         val opened = mutableListOf<String>()
         rule.setContent {
             ReconTheme {
-                RadarScreen(RadarUiState(), RadarActions(onKnown = { opened += "known" }, onCleanup = { opened += "cleanup" }, onPhone = { opened += "phone" }, onWatch = { opened += "watch" }, onBreaches = { opened += "breaches" }, onPasswords = { opened += "passwords" }, onGuides = { opened += "guides" }),
+                RadarScreen(RadarUiState(), RadarActions(onKnown = { opened += "known" }, onCleanup = { opened += "cleanup" }, onPhone = { opened += "phone" }, onWatch = { opened += "watch" }, onBreaches = { opened += "breaches" }, onPasswords = { opened += "passwords" }, onTwoStep = { opened += "twostep" }, onGuides = { opened += "guides" }),
                     standing = Standing(null), status = HomeStatus(phoneOpen = 2, newAlerts = 1))
             }
         }
         rule.onNodeWithText("2 to review").assertExists(); rule.onNodeWithText("1 new alert").assertExists()
-        listOf("What\u2019s out there", "Clean up", "Phone check-up", "Watchlist", "Breach feed", "Passwords", "Something went wrong?").forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed().performClick() }
-        assertEquals(listOf("known", "cleanup", "phone", "watch", "breaches", "passwords", "guides"), opened)
+        listOf("What\u2019s out there", "Clean up", "Phone check-up", "Watchlist", "Breach feed", "Passwords", "Two-step sign-in", "Get help").forEach { rule.onNodeWithText(it).performScrollTo().assertIsDisplayed().performClick() }
+        assertEquals(listOf("known", "cleanup", "phone", "watch", "breaches", "passwords", "twostep", "guides"), opened)
     }
 
     @Test fun theStoreKeepsOnlyHashes() = runBlocking {

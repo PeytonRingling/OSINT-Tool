@@ -361,4 +361,11 @@ Private, sideloaded app. Repo: the GitHub repo this was cloned from (its owner i
   "Compare my apps" downloads HIBP's public list on a tap and matches package names to breached domains on the phone (`PhoneCheck.breached`); wording stays "the service was breached".
   Checked on a real Android system only by `DeviceTest.phoneCheckReadsTheRealDevice` (emulator in the PR checks).
 - Stalkerware safety: the page and the guide `spied` say to get advice BEFORE removing anything, since removal can tip off whoever installed it (FTC). Keep that first.
-- **Home**: `HomeStatus` feeds six fixed tiles (lit when there is something to do) plus the guides row; Name/Address/Photo/List are lookups. The radar takes the height that is left (never below 210dp) and its text never goes under 9sp.
+- **Home**: `HomeStatus` feeds eight fixed tiles (lit when there is something to do; the guides are the last one); Name/Address/Photo/List are lookups. The radar takes the height that is left (never below 210dp) and its text never goes under 9sp.
+
+## Two-step sign-in, registry record page (added 2026-12-24)
+- **Two-step sign-in** (`domain/TwoStep` pure; `ui/twostep`, route `twostep`, tile on Home and a row on the action plan): which accounts to lock first, from the latest scan of each target (mailbox, then breach, then found account).
+  It contacts nobody and can't see whether a service has it on: the user marks On / Not used. Links are the services' own help pages, looked up December 2026: re-check them now and then.
+  Marks sit with the ticked steps (`HandledRepository.setTwoStep`, hash of the service id + `TwoStepChoice` position), so they are in backups: never rename or reuse an id, and only add choices at the end.
+- **Registry record page**: `Finding.registryRecord()` (`domain/RegistryRecord`) takes the detail text apart for display (address, status, offenses, notes). Every line it doesn't know lands in `notes`, so nothing is dropped.
+  If the adapter's wording changes, change this parser with it. Still neutral, live only, never stored.

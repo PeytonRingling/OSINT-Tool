@@ -74,15 +74,15 @@ class PlanViewModel @Inject constructor(plan: ActionPlan, private val handled: H
 }
 
 @Composable
-fun PlanRoute(pad: PaddingValues, onBack: () -> Unit, onOpen: (FixItem) -> Unit, onGuides: () -> Unit = {}) {
+fun PlanRoute(pad: PaddingValues, onBack: () -> Unit, onOpen: (FixItem) -> Unit, onGuides: () -> Unit = {}, onTwoStep: () -> Unit = {}) {
     val vm: PlanViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
-    PlanScreen(st, onBack, vm::mark, onOpen, contentPadding = pad, onGuides = onGuides)
+    PlanScreen(st, onBack, vm::mark, onOpen, contentPadding = pad, onGuides = onGuides, onTwoStep = onTwoStep)
 }
 
 /** Every fix across the saved scans, most helpful first, with what is already done. */
 @Composable
-fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Boolean) -> Unit, onOpen: (FixItem) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onGuides: () -> Unit = {}) {
+fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Boolean) -> Unit, onOpen: (FixItem) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onGuides: () -> Unit = {}, onTwoStep: () -> Unit = {}) {
     val sig = ReconTheme.signal
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val c = state.checkup
@@ -122,6 +122,7 @@ fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Bool
                 else Empty("Nothing done yet", "Fixes you finish move here.")
             }
             items(list, key = { "$tab-${it.title}" }) { f -> FixCard(f, done = tab == 1, canMark = state.canMark, onMark, onOpen) }
+            if (tab == 0) item(key = "twostep") { vip.ringling.recon.ui.guides.GuideRow("Turn on two-step sign-in", "Which accounts to lock first, and how", onTwoStep) }
             item(key = "guides") { vip.ringling.recon.ui.guides.GuideRow("Something already went wrong?", "Steps for a scam, a hacked account or a stolen identity", onGuides) }
         }
     }

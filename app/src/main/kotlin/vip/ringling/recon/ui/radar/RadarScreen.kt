@@ -32,7 +32,9 @@ import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CleaningServices
 import androidx.compose.material.icons.outlined.History
+import androidx.compose.material.icons.outlined.HealthAndSafety
 import androidx.compose.material.icons.outlined.Key
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.NewReleases
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.PhoneAndroid
@@ -91,6 +93,7 @@ data class RadarActions(
     val onWatch: () -> Unit = {},
     val onPhone: () -> Unit = {},
     val onPasswords: () -> Unit = {},
+    val onTwoStep: () -> Unit = {},
     val onGuides: () -> Unit = {},
     val onAddress: () -> Unit = {},
     val onPerson: () -> Unit = {},
@@ -287,9 +290,10 @@ private fun Tiles(s: HomeStatus, a: RadarActions) {
         TileState(Icons.Outlined.Notifications, "Watchlist", when { s.newAlerts == 1 -> "1 new alert"; s.newAlerts > 1 -> "${s.newAlerts} new alerts"; s.watching > 0 -> "${s.watching} watched"; else -> "Daily checks" }, s.newAlerts > 0, a.onWatch),
         TileState(Icons.Outlined.NewReleases, "Breach feed", "Latest leaks", false, a.onBreaches),
         TileState(Icons.Outlined.Key, "Passwords", "Leaked or reused", false, a.onPasswords),
+        TileState(Icons.Outlined.Lock, "Two-step sign-in", if (s.toLock > 0) "${s.toLock} to turn on" else "Lock your accounts", s.toLock > 0, a.onTwoStep),
+        TileState(Icons.Outlined.HealthAndSafety, "Get help", "What to do now", false, a.onGuides),
     )
     tiles.chunked(2).forEach { pair -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) { pair.forEach { Tile(it, Modifier.weight(1f)) } } }
-    vip.ringling.recon.ui.guides.GuideRow("Something went wrong?", "Scammed, hacked or leaked: what to do now", a.onGuides)
 }
 
 private class TileState(val icon: androidx.compose.ui.graphics.vector.ImageVector, val title: String, val detail: String, val lit: Boolean, val onClick: () -> Unit)

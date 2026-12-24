@@ -695,6 +695,20 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         vip.ringling.recon.ui.phone.PhoneScreen(vip.ringling.recon.ui.phone.PhoneUiState(phoneReport(phoneApps.drop(2), null), breaches = vip.ringling.recon.ui.phone.AppBreaches.Ready(vip.ringling.recon.domain.PhoneCheck.breached(phoneApps, list))), vip.ringling.recon.ui.phone.PhoneActions(), {}, contentPadding = pad)
     }
 
+    private val twoStepScans = listOf(
+        vip.ringling.recon.domain.ScanRecord("e", ScanInput("test.user@gmail.com", InputType.EMAIL), NOW, listOf(
+            vip.ringling.recon.domain.Finding("BREACH-hibp-LinkedIn", ModuleId.BREACH, "LinkedIn \u00b7 2012", "d", vip.ringling.recon.domain.Severity.EXPOSED, facts = listOf(vip.ringling.recon.domain.Fact("Website", "linkedin.com"))),
+        )),
+        vip.ringling.recon.domain.ScanRecord("u", ScanInput("testuser", InputType.USERNAME), NOW, listOf("GitHub" to "https://github.com/testuser", "Reddit" to "https://www.reddit.com/user/testuser").map { (n, u) ->
+            vip.ringling.recon.domain.Finding("IDENTITY-$n", ModuleId.IDENTITY, n, "d", vip.ringling.recon.domain.Severity.INFO, url = u)
+        }),
+    )
+
+    @Test fun two_step() = shot("22_two_step", tab = null) { _, pad ->
+        val marks = mapOf("github" to vip.ringling.recon.domain.TwoStepChoice.ON, "yahoo" to vip.ringling.recon.domain.TwoStepChoice.UNUSED)
+        vip.ringling.recon.ui.twostep.TwoStepScreen(vip.ringling.recon.ui.twostep.TwoStepUiState(vip.ringling.recon.domain.TwoStep.plan(twoStepScans) { marks[it] }), { _, _ -> }, {}, {}, contentPadding = pad)
+    }
+
     @Test fun guides() = shot("20_guides", tab = null) { _, pad ->
         vip.ringling.recon.ui.guides.GuidesScreen(mapOf("identity" to setOf(0, 1), "clicked" to (0..5).toSet()), {}, {}, contentPadding = pad)
     }

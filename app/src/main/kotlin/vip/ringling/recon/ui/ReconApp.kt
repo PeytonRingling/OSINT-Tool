@@ -379,8 +379,9 @@ fun ReconApp() {
                         vip.ringling.recon.ui.log.TargetHistoryRoute(pad, onBack = { nav.back() }, onOpen = { id -> nav.navigate("results/$id") { launchSingleTop = true } }, onRescan = radarVm::rerun)
                     }
                     composable("plan") {
-                        vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } })
+                        vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } }, onTwoStep = { nav.navigate("twostep") { launchSingleTop = true } })
                     }
+                    composable("twostep") { vip.ringling.recon.ui.twostep.TwoStepRoute(pad, onBack = { nav.back() }, onOpenLink = actions.detail.onOpenUrl) }
                     composable("guides") { vip.ringling.recon.ui.guides.GuidesRoute(pad, onBack = { nav.back() }, onOpen = { nav.navigate("guides/$it") { launchSingleTop = true } }) }
                     composable("guides/{id}") { entry -> vip.ringling.recon.ui.guides.GuideRoute(entry.arguments?.getString("id"), pad, onBack = { nav.back() }, onOpenLink = actions.detail.onOpenUrl) }
                     composable("known") {
@@ -511,7 +512,7 @@ private fun RadarRoute(nav: NavHostController, expanded: Boolean, pad: PaddingVa
         vip.ringling.recon.ui.radar.RadarActions(
             onQuery = vm::onQueryChange, onSubmit = vm::submit, onTarget = vm::open, onLoadout = onLoadout,
             onPhoto = { pickPhoto.launch(arrayOf("image/*")) }, onBreaches = { nav.navigate("breaches") { launchSingleTop = true } }, onPlan = { nav.navigate("plan") { launchSingleTop = true } }, onCleanup = { nav.navigate("cleanup") { launchSingleTop = true } }, onKnown = { nav.navigate("known") { launchSingleTop = true } }, onAddress = { showAddress = true }, onPerson = { showPerson = true }, onSeveral = { showSeveral = true },
-            onStorageDetails = onStorage, onWatch = nav::openWatchlist, onPhone = { nav.navigate("phone") { launchSingleTop = true } }, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } },
+            onStorageDetails = onStorage, onWatch = nav::openWatchlist, onPhone = { nav.navigate("phone") { launchSingleTop = true } }, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } }, onTwoStep = { nav.navigate("twostep") { launchSingleTop = true } },
         ),
         contentPadding = pad, wide = expanded,
         storage = vip.ringling.recon.data.PrivacyCheck.storageWarning(db), standing = standing, status = status,
