@@ -45,6 +45,16 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
         }
     }
 
+    /** Ticks a step of a guide. Kept with the other ticked steps, so it is in backups too. */
+    suspend fun setGuideStep(guide: String, index: Int, done: Boolean) = editSteps { s -> "${guideKey(guide)}:$index".let { if (done) s + it else s - it } }
+
+    suspend fun resetGuide(guide: String) = editSteps { s -> s.filterNot { it.startsWith(guideKey(guide) + ":") }.toSet() }
+
+    private suspend fun editSteps(change: (Set<String>) -> Set<String>) {
+        if (TemporarySession.active) return
+        context.handledStore.edit { p -> p[stepsKey] = change(p[stepsKey].orEmpty()) }
+    }
+
     /** Marks and ticked steps as stored, for a backup. */
     internal suspend fun saved(): Pair<Set<String>, Set<String>> = context.handledStore.data.first().let { it[key].orEmpty() to it[stepsKey].orEmpty() }
 
@@ -99,6 +109,8 @@ class HandledRepository @Inject constructor(@ApplicationContext private val cont
 
         /** Stable key of a finding of [target], from the target and the finding's module, id, title and detail. */
         fun keyOf(target: ScanInput, f: Finding): String = hash("${target.type}|${target.raw.trim().lowercase()}|${f.module}|${f.id}|${f.title}|${f.detail}")
+
+        fun guideKey(guide: String): String = hash("guide|$guide")
 
         /** Key without a target: only for review marks and marks saved by older versions. */
         fun keyOf(f: Finding): String = hash("${f.module}|${f.id}|${f.title}|${f.detail}")

@@ -23,6 +23,15 @@ class ImageTest {
         assertTrue("GPS" in f.tags && f.links.size >= 4)
     }
 
+    @Test fun aCleanedPhotoGivesNothingAway() {
+        val photo = vip.ringling.recon.data.lab.PhotoClean.clean(bytes("exif_gps.jpg"))
+        assertTrue(photo.hasLocation && photo.facts.any { it.label == "GPS" } && !photo.resaved)
+        assertEquals("photo.jpg", photo.fileName)
+        val after = ImageAnalyzer.analyze("x", photo.bytes.inputStream(), photo.bytes)
+        assertEquals(null, after.geo); assertEquals(Severity.INFO, after.severity); assertTrue(after.detail.startsWith("No EXIF"), after.detail)
+        assertEquals(emptySet(), vip.ringling.recon.data.lab.PhotoClean.clean(photo.bytes).removed)
+    }
+
     @Test fun strippedImageHasHashesButNoLocation() {
         val f = analyze("exif_none.jpg")
         assertEquals(null, f.geo); assertEquals(Severity.INFO, f.severity)

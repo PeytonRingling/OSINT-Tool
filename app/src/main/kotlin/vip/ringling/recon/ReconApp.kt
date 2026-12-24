@@ -42,6 +42,8 @@ class ReconApp : Application(), SingletonImageLoader.Factory {
                 runCatching { vip.ringling.recon.data.watch.AutoRescanScheduler.sync(this@ReconApp, rescan) } // WorkManager may be absent (e.g. under test)
             }
         }
+        // A cleaned photo shared last time is no longer needed.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch { runCatching { vip.ringling.recon.data.lab.PhotoClean.clear(this@ReconApp) } }
         CoroutineScope(SupervisorJob() + Dispatchers.Default).launch {
             settingsRepo.settings.filter { it.loaded }.map { it.feedAlerts }.distinctUntilChanged().collect { runCatching { vip.ringling.recon.data.watch.FeedAlertScheduler.sync(this@ReconApp, it) } }
         }

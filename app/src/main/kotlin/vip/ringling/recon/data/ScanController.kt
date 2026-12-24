@@ -93,6 +93,12 @@ class ScanController @Inject constructor(
     fun requestLink(url: String) { _pendingLink.value = url }
     fun consumeLink() { _pendingLink.value = null }
 
+    private val _pendingPhoto = MutableStateFlow<String?>(null)
+    /** A picture shared into Recon: the Lab's photo cleaner picks it up. It never leaves the phone. */
+    val pendingPhoto: StateFlow<String?> = _pendingPhoto.asStateFlow()
+    fun requestPhoto(uri: String) { _pendingPhoto.value = uri }
+    fun consumePhoto() { _pendingPhoto.value = null }
+
     private val _openPage = MutableStateFlow<String?>(null)
     /** The page a tapped notification asks for ("watch", "cleanup"). Only opens it: nothing is looked up. */
     val openPage: StateFlow<String?> = _openPage.asStateFlow()

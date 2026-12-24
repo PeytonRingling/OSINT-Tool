@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -38,17 +39,19 @@ import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.Email
 import androidx.compose.material.icons.outlined.Key
 import androidx.compose.material.icons.outlined.Link
+import androidx.compose.material.icons.outlined.PhotoCamera
 import androidx.compose.material.icons.outlined.QrCode
 import androidx.compose.material3.TextButton
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -57,9 +60,12 @@ import vip.ringling.recon.data.lab.TraceResult
 import vip.ringling.recon.domain.PasswordMaker
 import vip.ringling.recon.domain.Flag
 import vip.ringling.recon.domain.HeaderAnalyzer
+import vip.ringling.recon.domain.LabRouter
+import vip.ringling.recon.domain.LabTool
 import vip.ringling.recon.domain.LinkAnalysis
 import vip.ringling.recon.domain.Severity
 import vip.ringling.recon.domain.Verdict
+import vip.ringling.recon.ui.signal.BracketPanel
 import vip.ringling.recon.ui.signal.HairPanel
 import vip.ringling.recon.ui.signal.LedSwitch
 import vip.ringling.recon.ui.signal.SignalIconButton
@@ -69,39 +75,164 @@ import vip.ringling.recon.ui.signal.SignalLabel
 import vip.ringling.recon.ui.signal.SignalTextArea
 import vip.ringling.recon.ui.signal.SignalTextField
 import vip.ringling.recon.ui.signal.StatusTag
+import vip.ringling.recon.ui.signal.SubHeader
 import vip.ringling.recon.ui.signal.Tone
 import vip.ringling.recon.ui.theme.ReconTheme
 import vip.ringling.recon.ui.theme.ReconType
 
-private val tools = listOf(
-    "Headers" to Icons.Outlined.Email, "Message" to Icons.AutoMirrored.Outlined.Message, "Link" to Icons.Outlined.Link,
-    "QR" to Icons.Outlined.QrCode, "Decode" to Icons.Outlined.Code, "Password" to Icons.Outlined.Key,
-)
+private val LabTool.icon get() = when (this) {
+    LabTool.LINK -> Icons.Outlined.Link; LabTool.MESSAGE -> Icons.AutoMirrored.Outlined.Message; LabTool.HEADERS -> Icons.Outlined.Email; LabTool.DECODE -> Icons.Outlined.Code
+    LabTool.QR -> Icons.Outlined.QrCode; LabTool.PHOTO -> Icons.Outlined.PhotoCamera; LabTool.PASSWORD -> Icons.Outlined.Key
+}
 
-/** The Lab tab: small one-shot tools that answer "is this message / link / password safe?" without creating a scan. */
+/** Something another app handed over: a link to look at or a picture to clean. */
+data class LabIncoming(val link: String? = null, val photo: String? = null, val onUsed: () -> Unit = {})
+
+/** Where the Lab's rows lead, and how a cleaned photo is saved. */
+class LabActions(val onPivot: (String) -> Unit = {}, val onPasswords: () -> Unit = {}, val onGuides: () -> Unit = {}, val onSave: (String, ByteArray) -> Unit = { _, _ -> })
+
+/** The Lab tab: one box that takes whatever was pasted and opens the tool that reads it, plus the tools that need no text. Nothing here creates a scan. */
 @Composable
-fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = Modifier, incomingLink: String? = null, onIncomingUsed: () -> Unit = {}, contentPadding: PaddingValues = PaddingValues(), initialTool: Int = 0, initialMessage: String = "", onPasswords: () -> Unit = {}) {
-    val sig = ReconTheme.signal
+fun LabScreen(vm: LabViewModel, actions: LabActions, modifier: Modifier = Modifier, incoming: LabIncoming = LabIncoming(), contentPadding: PaddingValues = PaddingValues(), initialTool: LabTool? = null, initialText: String = "") {
     var tool by rememberSaveable { mutableStateOf(initialTool) }
-    var prefill by remember { mutableStateOf<String?>(null) }
-    var typed by remember { mutableStateOf<String?>(null) }     // a link from another app: shown in the box, but followed only when the user taps
-    // A link shared into Recon from another app is inspected here.
-    androidx.compose.runtime.LaunchedEffect(incomingLink) { if (incomingLink != null) { typed = incomingLink; tool = 2; onIncomingUsed() } }
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        vip.ringling.recon.ui.signal.PageHeader("Nothing here is saved", "Lab")
-        ToolChips(tools, tool) { tool = it }
-        when (tool) {
-            0 -> HeaderTool(onPivot)
-            1 -> MessageTool(initialMessage) { prefill = it; tool = 2 }
-            2 -> LinkTool(vm, onPivot, prefill, initialUrl = typed, onPrefillUsed = { prefill = null; typed = null })
-            3 -> QrTool { prefill = it; tool = 2 }
-            4 -> DecodeTool()
-            else -> PasswordTool(vm, onPasswords)
+    var pasted by rememberSaveable { mutableStateOf(initialText) }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Counts openings, so the same link handed over again starts the tool afresh.
+    var opened by rememberSaveable { mutableStateOf(0) }
+    fun open(t: LabTool, text: String = "") { pasted = text; tool = t; opened++ }
+    fun close() { if (tool == LabTool.PHOTO) vm.dropPhoto(); pasted = ""; tool = null }
+    // Shared into Recon: a link is only put in the box, a picture is read on the phone.
+    androidx.compose.runtime.LaunchedEffect(incoming.link) { incoming.link?.let { open(LabTool.LINK, it); incoming.onUsed() } }
+    androidx.compose.runtime.LaunchedEffect(incoming.photo) { incoming.photo?.let { open(LabTool.PHOTO); vm.cleanPhoto(context, it.toUri()); incoming.onUsed() } }
+    androidx.activity.compose.BackHandler(tool != null) { close() }
+    androidx.compose.runtime.key(tool, opened) {
+        Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 800.dp).fillMaxSize().verticalScroll(rememberScrollState()).padding(top = contentPadding.calculateTopPadding() + 8.dp, bottom = contentPadding.calculateBottomPadding() + 24.dp, start = 16.dp, end = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                val now = tool
+                if (now != null) SubHeader("Lab", now.title, ::close)
+                when (now) {
+                    null -> LabStart(pasted, { pasted = it }, ::open, actions.onGuides)
+                    LabTool.HEADERS -> HeaderTool(pasted, actions.onPivot)
+                    LabTool.MESSAGE -> MessageTool(pasted, { open(LabTool.LINK, it) }, actions.onGuides)
+                    LabTool.LINK -> LinkTool(vm, actions.onPivot, pasted)
+                    LabTool.QR -> QrTool { open(LabTool.LINK, it) }
+                    LabTool.DECODE -> DecodeTool(pasted)
+                    LabTool.PHOTO -> PhotoTool(vm, actions.onSave)
+                    LabTool.PASSWORD -> PasswordTool(vm, actions.onPasswords)
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun LabStart(text: String, onText: (String) -> Unit, onOpen: (LabTool, String) -> Unit, onGuides: () -> Unit) {
+    val sig = ReconTheme.signal
+    val found = remember(text) { LabRouter.detect(text) }
+    vip.ringling.recon.ui.signal.PageHeader("Nothing here is saved", "Lab")
+    BracketPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Is this safe?", color = sig.text, style = MaterialTheme.typography.titleLarge)
+            SignalTextArea(text, onText, "Paste a suspicious link, message or e-mail header, or a code to read")
+            SignalButton(
+                when (found) { null -> "Check it"; LabTool.LINK -> "Look at this link"; LabTool.MESSAGE -> "Check this message"; LabTool.HEADERS -> "Check these headers"; else -> "Decode this" },
+                { found?.let { onOpen(it, text) } }, Modifier.fillMaxWidth(), filled = true, enabled = found != null,
+            )
+            Text(if (found == LabTool.LINK) "Opens the link tool. Nothing is contacted until you say so." else "Read on this phone. Nothing is sent.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    vip.ringling.recon.ui.guides.GuideRow("Something already went wrong?", "What to do after a scam, a hack or a leak", onGuides, alert = true)
+    SignalLabel("Tools", Modifier.padding(top = 6.dp, start = 2.dp))
+    HairPanel(Modifier.fillMaxWidth()) {
+        Column {
+            listOf(
+                LabTool.QR to "See where it leads before you open it", LabTool.PHOTO to "Take out its location and camera data",
+                LabTool.PASSWORD to "Check for leaks, or make a new one", LabTool.LINK to "Follow its redirects, check its domain",
+                LabTool.HEADERS to "Find out who really sent an e-mail", LabTool.DECODE to "Base64, hex, JWT, timestamps",
+            ).forEachIndexed { i, (t, about) ->
+                if (i > 0) Box(Modifier.fillMaxWidth().height(1.dp).background(sig.hairline))
+                Row(
+                    Modifier.fillMaxWidth().clickable(onClickLabel = "Open") { onOpen(t, "") }.heightIn(min = 60.dp).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(t.icon, null, tint = sig.signal, modifier = Modifier.size(20.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, color = sig.text, style = MaterialTheme.typography.titleSmall)
+                        Text(about, color = sig.muted, style = MaterialTheme.typography.bodySmall)
+                    }
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+                }
+            }
+        }
+    }
+}
+
+/** Shows what a picture gives away and hands back a copy without it. */
+@Composable
+private fun PhotoTool(vm: LabViewModel, onSave: (String, ByteArray) -> Unit) {
+    val sig = ReconTheme.signal
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    val state by vm.photo.collectAsStateWithLifecycle()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri -> uri?.let { vm.cleanPhoto(context, it) } }
+    PhotoToolContent(state, { pick.launch("image/*") }, { onSave(it.fileName, it.bytes) }, { p ->
+        scope.launch {
+            val ok = runCatching {
+                val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { vip.ringling.recon.data.lab.PhotoClean.shareable(context, p) }
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType(p.format.mime).putExtra(android.content.Intent.EXTRA_STREAM, uri).addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                send.clipData = android.content.ClipData.newRawUri(null, uri)
+                context.startActivity(android.content.Intent.createChooser(send, "Share clean copy").putExtra(android.content.Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(android.content.ComponentName(context, vip.ringling.recon.MainActivity::class.java))))
+            }.isSuccess
+            if (!ok) android.widget.Toast.makeText(context, "Couldn't share the photo.", android.widget.Toast.LENGTH_LONG).show()
+        }
+    })
+    Text("What the picture itself shows stays: faces, signs, screens and house numbers.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+}
+
+@Composable
+internal fun PhotoToolContent(state: PhotoState, onPick: () -> Unit, onSave: (vip.ringling.recon.data.lab.CleanPhoto) -> Unit, onShare: (vip.ringling.recon.data.lab.CleanPhoto) -> Unit) {
+    val sig = ReconTheme.signal
+    val p = (state as? PhotoState.Ready)?.photo
+    if (p == null) {
+        Text("Photos can carry where and when they were taken, and on what. This makes a copy without that. It all happens on this phone, and the original isn't changed.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
+        if (state is PhotoState.Failed) Text("That file couldn't be read as a picture, so no clean copy was made.", color = sig.alertText, style = MaterialTheme.typography.bodyMedium)
+        SignalButton(if (state is PhotoState.Working) "Cleaning…" else "Choose a photo", onPick, Modifier.fillMaxWidth(), filled = true, enabled = state !is PhotoState.Working)
+        return
+    }
+    BracketPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(if (p.removed.isEmpty()) "Nothing hidden in it" else "Clean copy ready", color = sig.text, style = MaterialTheme.typography.titleLarge)
+                StatusTag(p.format.extension, Tone.SAFE)
+            }
+            p.removed.forEach { FlagRow(Flag(Severity.CLEAN, "Removed: ${it.replaceFirstChar { c -> c.lowercase() }}")) }
+            if (p.resaved) Text("This kind of file had to be saved again as a JPEG, so the quality can differ slightly.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SignalButton("Save", { onSave(p) }, Modifier.weight(1f))
+                SignalButton("Share", { onShare(p) }, Modifier.weight(1f), filled = true)
+            }
+        }
+    }
+    HairPanel(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                SignalLabel("In the original")
+                if (p.hasLocation) StatusTag("Location", Tone.ALERT)
+            }
+            if (p.facts.isEmpty()) Text("No camera, date or owner details.", color = sig.muted, style = MaterialTheme.typography.bodyMedium)
+            p.facts.forEach { f ->
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(f.label, Modifier.weight(0.4f), color = sig.muted, style = MaterialTheme.typography.bodyMedium)
+                    Text(f.value, Modifier.weight(0.6f), color = if (f.label == "GPS") sig.alertText else sig.text, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            if (!p.hasLocation) Text("Android can hide the location from Recon, so the original may still have one. The clean copy doesn't.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+    SignalButton("Another photo", onPick, Modifier.fillMaxWidth(), mono = true)
 }
 
 @Composable
@@ -121,10 +252,10 @@ private fun AuthTag(n: String, v: String?) = StatusTag("$n ${v ?: "?"}", when (v
 private fun VerdictTag(v: Verdict) = StatusTag(v.label, when (v) { Verdict.CLEAN -> Tone.SAFE; Verdict.CHECK -> Tone.INFO; else -> Tone.ALERT })
 
 @Composable
-private fun HeaderTool(onPivot: (String) -> Unit) {
+private fun HeaderTool(initial: String, onPivot: (String) -> Unit) {
     val sig = ReconTheme.signal
-    var raw by rememberSaveable { mutableStateOf("") }
-    var run by rememberSaveable { mutableStateOf(false) }
+    var raw by rememberSaveable { mutableStateOf(initial) }
+    var run by rememberSaveable { mutableStateOf(initial.isNotBlank()) }
     val report = remember(raw, run) { if (run) HeaderAnalyzer.analyze(raw) else null }
     Text("In your mail app open the message's \"original\" / \"view source\" / \"headers\", copy the top part and paste it here. Nothing is sent anywhere; it is read on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     SignalTextArea(raw, { raw = it; run = false }, "Paste the message headers here")
@@ -159,10 +290,10 @@ private fun HeaderTool(onPivot: (String) -> Unit) {
 }
 
 @Composable
-private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: String? = null, initialUrl: String? = null, onPrefillUsed: () -> Unit = {}) {
+private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, initial: String) {
     val sig = ReconTheme.signal
     val scope = rememberCoroutineScope()
-    var url by rememberSaveable { mutableStateOf("") }
+    var url by rememberSaveable { mutableStateOf(initial.trim()) }
     var busy by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<TraceResult?>(null) }
     var domainFlags by remember { mutableStateOf<List<Flag>?>(null) }
@@ -206,7 +337,6 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
             r.chain.lastOrNull()?.let { checkDomain(it) }
         }
     }
-    androidx.compose.runtime.LaunchedEffect(prefill, initialUrl) { (prefill ?: initialUrl)?.let { setLink(it); onPrefillUsed() } }
     Text("Follows the link's redirects to show where it really ends up. Recon contacts the link (through your Tor/proxy setting if on) but never loads the page.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     SignalTextField(url, { setLink(it) }, "Paste a link", description = "Link to inspect", keyboard = androidx.compose.ui.text.input.KeyboardType.Uri)
     if (url.isNotBlank()) Text(localPreview(url), color = sig.text, style = MaterialTheme.typography.bodyMedium)
@@ -331,33 +461,8 @@ private fun PasswordMakerCard() {
     }
 }
 
-/** All tools at once, in a grid (no sideways scrolling): three per row. */
 @Composable
-private fun ToolChips(options: List<Pair<String, androidx.compose.ui.graphics.vector.ImageVector>>, selected: Int, onSelect: (Int) -> Unit) {
-    val sig = ReconTheme.signal
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        options.chunked(3).forEachIndexed { row, group ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                group.forEachIndexed { col, (label, icon) ->
-                    val i = row * 3 + col
-                    val on = i == selected
-                    Column(
-                        Modifier.weight(1f).heightIn(min = 60.dp).clip(RoundedCornerShape(10.dp)).background(if (on) sig.signal.copy(alpha = 0.10f) else sig.panel.copy(alpha = 0.78f))
-                            .border(1.dp, if (on) sig.signal else sig.line, RoundedCornerShape(10.dp))
-                            .clickable(role = androidx.compose.ui.semantics.Role.Tab, onClickLabel = label) { onSelect(i) }.semantics { this.selected = on }.padding(vertical = 8.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
-                    ) {
-                        androidx.compose.material3.Icon(icon, null, tint = if (on) sig.signal else sig.muted, modifier = Modifier.size(18.dp))
-                        SignalLabel(label, color = if (on) sig.signal else sig.text, small = true)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MessageTool(initial: String, onInspectLink: (String) -> Unit) {
+private fun MessageTool(initial: String, onInspectLink: (String) -> Unit, onGuides: () -> Unit) {
     val sig = ReconTheme.signal
     var raw by rememberSaveable { mutableStateOf(initial) }
     var run by rememberSaveable { mutableStateOf(initial.isNotBlank()) }
@@ -375,12 +480,9 @@ private fun MessageTool(initial: String, onInspectLink: (String) -> Unit) {
                 it.flags.sortedBy { f -> -f.severity.ordinal }.forEach { f -> FlagRow(f) }
             }
         }
-        if (it.links.isNotEmpty()) HairPanel(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SignalLabel("Links in the message")
-                it.links.take(5).forEach { l -> SignalButton("Inspect " + l.take(40), { onInspectLink(l) }, Modifier.fillMaxWidth(), mono = true) }
-            }
-        }
+        if (it.verdict != Verdict.CLEAN) vip.ringling.recon.ui.guides.GuideRow("Already clicked, replied or paid?", "What to do now, step by step", onGuides, alert = true)
+        if (it.links.isNotEmpty()) SignalLabel("Links in the message", Modifier.padding(top = 6.dp, start = 2.dp))
+        it.links.take(5).forEach { l -> vip.ringling.recon.ui.guides.GuideRow(if (l.length > 90) l.take(90) + "…" else l, "Look at this link", { onInspectLink(l) }) }
     }
 }
 
@@ -436,9 +538,9 @@ private fun QrTool(onInspectLink: (String) -> Unit) {
 }
 
 @Composable
-private fun DecodeTool() {
+private fun DecodeTool(initial: String) {
     val sig = ReconTheme.signal
-    var raw by rememberSaveable { mutableStateOf("") }
+    var raw by rememberSaveable { mutableStateOf(initial) }
     val results = remember(raw) { vip.ringling.recon.domain.LabDecoder.run(raw) }
     Text("Paste Base64, hex, a URL-encoded string, a JWT or a Unix timestamp. Everything decodes here, live, on this phone.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
     SignalTextArea(raw, { raw = it }, "Paste text to decode")

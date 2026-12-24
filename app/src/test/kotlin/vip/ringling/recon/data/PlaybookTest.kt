@@ -50,6 +50,16 @@ class PlaybookTest {
         repo.clear()
     }
 
+    @Test fun guideStepsAreKeptAndCanStartOver() = runBlocking {
+        val repo = repo(); repo.clear()
+        val k = HandledRepository.guideKey("sim")
+        repo.setStep(mine, f, 0, true, 2); repo.setGuideStep("sim", 0, true); repo.setGuideStep("sim", 3, true); repo.setGuideStep("sim", 0, false)
+        assertTrue("$k:3" in repo.doneSteps.first() && "$k:0" !in repo.doneSteps.first())
+        repo.resetGuide("sim")
+        assertEquals(setOf("${HandledRepository.keyOf(mine, f)}:0"), repo.doneSteps.first())
+        repo.clear()
+    }
+
     @Test fun finishingEveryStepMarksTheBreachHandledAndUntickingUndoesIt() = runBlocking {
         val repo = HandledRepository(ApplicationProvider.getApplicationContext())
         val k = HandledRepository.keyOf(mine, f)

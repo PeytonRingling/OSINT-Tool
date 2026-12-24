@@ -651,19 +651,37 @@ class ScreenshotTest(private val device: Device, private val dark: Boolean) {
         vip.ringling.recon.ui.cleanup.CleanupScreen(vip.ringling.recon.ui.cleanup.CleanupUiState(cleanupView), vip.ringling.recon.ui.cleanup.CleanupActions(), contentPadding = pad, initialTab = 1, now = NOW)
     }
 
-    private fun lab(name: String, tool: Int, message: String = "") = shot(name, tab = Tab.LAB) { _, pad ->
+    private fun lab(name: String, tool: vip.ringling.recon.domain.LabTool?, text: String = "") = shot(name, tab = Tab.LAB) { _, pad ->
         val http = vip.ringling.recon.data.net.Http(); val e = vip.ringling.recon.data.net.Endpoints()
         val keys = object : vip.ringling.recon.data.secret.ApiKeys { override val keys = kotlinx.coroutines.flow.MutableStateFlow(emptyMap<ApiKeyId, String>()); override fun set(id: ApiKeyId, value: String) = Unit }
         vip.ringling.recon.ui.lab.LabScreen(
             remember { vip.ringling.recon.ui.lab.LabViewModel(vip.ringling.recon.data.lab.LinkTracer(http), vip.ringling.recon.data.sources.breach.PwnedPasswords(http), vip.ringling.recon.data.lab.LinkIntel(http, e), vip.ringling.recon.data.lab.VirusTotal(http, keys, e)) },
-            onPivot = {}, contentPadding = pad, initialTool = tool, initialMessage = message,
+            vip.ringling.recon.ui.lab.LabActions(), contentPadding = pad, initialTool = tool, initialText = text,
         )
     }
 
-    @Test fun lab_headers() = lab("16_lab", 0)
-    @Test fun lab_message() = lab("16b_lab_message", 1, "URGENT: your PayPal account will be suspended today. Verify your password now at http://paypal.com.account-check.example/login")
+    @Test fun lab_start() = lab("16_lab", null)
+    @Test fun lab_message() = lab("16b_lab_message", vip.ringling.recon.domain.LabTool.MESSAGE, "URGENT: your PayPal account will be suspended today. Verify your password now at http://paypal.com.account-check.example/login")
 
-    @Test fun lab_password() = lab("16c_lab_password", 5)
+    @Test fun lab_password() = lab("16c_lab_password", vip.ringling.recon.domain.LabTool.PASSWORD)
+
+    @Test fun lab_paste() = lab("16d_lab_paste", null, "https://paypal.com.account-check.example/login")
+
+    @Test fun lab_photo() = shot("16e_lab_photo", tab = Tab.LAB) { _, pad ->
+        val photo = remember { vip.ringling.recon.data.lab.PhotoClean.clean(checkNotNull(javaClass.getResourceAsStream("/fixtures/exif_gps.jpg")).readBytes()) }
+        androidx.compose.foundation.layout.Column(Modifier.padding(pad).padding(16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)) {
+            vip.ringling.recon.ui.signal.SubHeader("Lab", "Clean a photo", {})
+            vip.ringling.recon.ui.lab.PhotoToolContent(vip.ringling.recon.ui.lab.PhotoState.Ready(photo), {}, {}, {})
+        }
+    }
+
+    @Test fun guides() = shot("20_guides", tab = null) { _, pad ->
+        vip.ringling.recon.ui.guides.GuidesScreen(mapOf("identity" to setOf(0, 1), "clicked" to (0..5).toSet()), {}, {}, contentPadding = pad)
+    }
+
+    @Test fun guide_identity() = shot("20b_guide", tab = null) { _, pad ->
+        vip.ringling.recon.ui.guides.GuideScreen(checkNotNull(vip.ringling.recon.domain.Guides.find("identity")), setOf(0), true, {}, { _, _ -> }, {}, {}, contentPadding = pad)
+    }
 
     @Test fun settings() = shot("10_settings", tab = Tab.SETTINGS) { _, pad ->
         SettingsScreen(

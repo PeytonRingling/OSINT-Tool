@@ -97,7 +97,7 @@ fun LazyListScope.breachSections(f: Finding, actions: DetailActions, doneSteps: 
                         Modifier.size(24.dp).clip(RoundedCornerShape(6.dp)).background(if (ticked) ReconTheme.signal.signal else if (i == 0 && f.hotTags.isNotEmpty()) ReconTheme.signal.alert else ReconTheme.signal.ledOff),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(if (ticked) "✓" else "${i + 1}", color = if (ticked) ReconTheme.signal.onSignal else if (i == 0 && f.hotTags.isNotEmpty()) androidx.compose.ui.graphics.Color(0xFF1A0804) else ReconTheme.signal.text, style = ReconType.value.copy(fontSize = 11.sp))
+                        Text(if (ticked) "✓" else "${i + 1}", color = if (ticked) ReconTheme.signal.onSignal else if (i == 0 && f.hotTags.isNotEmpty()) ReconTheme.signal.ground else ReconTheme.signal.text, style = ReconType.value.copy(fontSize = 11.sp))
                     }
                     Text(s, Modifier.weight(1f), color = if (ticked) ReconTheme.signal.muted else ReconTheme.signal.text, style = MaterialTheme.typography.bodyMedium)
                 }
@@ -105,6 +105,10 @@ fun LazyListScope.breachSections(f: Finding, actions: DetailActions, doneSteps: 
             f.fact("Website")?.takeIf { it.contains('.') }?.let { d -> Text("Open $d to change the password and review the account.", Modifier.clickable { actions.onOpenUrl("https://$d") }.heightIn(min = 48.dp).padding(top = 8.dp), color = ReconTheme.signal.signal, style = MaterialTheme.typography.bodySmall) }
             if (done == steps.size && steps.isNotEmpty()) Text("All steps done: this breach is marked handled and no longer counts in your checkup.", color = ReconTheme.signal.safeText, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
         }
+    }
+    val guide = vip.ringling.recon.domain.Guides.forLeak(f.tags)
+    if (guide != null && actions.onGuide != null) item(key = "breach-guide") {
+        vip.ringling.recon.ui.guides.GuideRow(guide.title, "A new password doesn't help here. Steps that do", { actions.onGuide.invoke(guide.id) })
     }
     f.breachStory().takeIf { it.isNotBlank() }?.let { story ->
         item(key = "breach-story") {
