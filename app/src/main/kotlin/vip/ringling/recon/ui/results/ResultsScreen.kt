@@ -322,7 +322,7 @@ fun ExposureScreen(state: ResultsUiState, actions: ResultsActions, modifier: Mod
                                 Box(
                                     Modifier.size(28.dp).clip(RoundedCornerShape(6.dp)).let { if (st.urgent) it.background(sig.alert) else it.border(1.dp, Color(0xFF3A423A), RoundedCornerShape(6.dp)) },
                                     contentAlignment = Alignment.Center,
-                                ) { Text("${i + 1}", color = if (st.urgent) Color(0xFF1A0804) else sig.muted, style = ReconType.value.copy(fontSize = 12.sp)) }
+                                ) { Text("${i + 1}", color = if (st.urgent) ReconTheme.signal.ground else sig.muted, style = ReconType.value.copy(fontSize = 12.sp)) }
                                 Column(Modifier.weight(1f)) {
                                     Text(st.title, color = sig.text, style = MaterialTheme.typography.titleSmall)
                                     Text(st.detail, color = sig.muted, style = MaterialTheme.typography.bodySmall)

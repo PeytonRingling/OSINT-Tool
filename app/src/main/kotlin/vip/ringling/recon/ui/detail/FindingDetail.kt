@@ -76,6 +76,8 @@ data class DetailActions(
     /** Tick / untick step [index] of [total] in the finding's "What to do" checklist. */
     val onStep: (Finding, Int, Boolean, Int) -> Unit = { _, _, _, _ -> },
     val onEvidence: (Finding) -> Unit = {},
+    /** Opens a guide by its id; null where there is nowhere to open it. */
+    val onGuide: ((String) -> Unit)? = null,
 )
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

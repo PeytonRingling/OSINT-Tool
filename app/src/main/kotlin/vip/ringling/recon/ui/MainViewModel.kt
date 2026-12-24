@@ -57,6 +57,9 @@ class MainViewModel @Inject constructor(
     val pendingLink = controller.pendingLink
     fun requestLink(url: String) = controller.requestLink(url)
     fun consumeLink() = controller.consumeLink()
+    val pendingPhoto = controller.pendingPhoto
+    fun requestPhoto(uri: String) = controller.requestPhoto(uri)
+    fun consumePhoto() = controller.consumePhoto()
     val openPage = controller.openPage
     fun requestPage(route: String) = controller.requestPage(route)
     fun consumePage() = controller.consumePage()

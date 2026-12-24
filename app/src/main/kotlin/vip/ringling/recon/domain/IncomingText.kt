@@ -15,6 +15,8 @@ sealed interface Incoming {
     data object Cleanup : Incoming
     /** Open the breach feed (a tapped alert). */
     data object Breaches : Incoming
+    /** A shared picture: opened in the Lab's photo cleaner, on the phone only. */
+    data class Photo(val uri: String) : Incoming
 }
 
 object IncomingText {
@@ -36,6 +38,14 @@ object IncomingText {
             else -> null
         } ?: return null
         return if (action != "android.intent.action.VIEW" && isLink(query)) Incoming.Link(query) else Incoming.Prefill(query)
+    }
+
+    /** A picture shared into Recon. Only another app's content: a link into Recon's own files is refused, since any app can send one. */
+    fun photo(action: String?, mimeType: String?, stream: String?, ownPackage: String): Incoming.Photo? {
+        if (action != "android.intent.action.SEND" || mimeType?.startsWith("image/") != true || stream == null) return null
+        val uri = runCatching { java.net.URI(stream) }.getOrNull() ?: return null
+        val owner = uri.rawAuthority?.substringAfterLast('@') ?: return null
+        return Incoming.Photo(stream).takeIf { uri.scheme == "content" && owner != ownPackage && !owner.startsWith("$ownPackage.") }
     }
 
     /** Long enough for tracking and sign-in links: a link cut short points somewhere else. */

@@ -152,12 +152,15 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_PROCESS_TEXT -> intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
             else -> null
         }
-        when (val r = IncomingText.route(intent.action, intent.type, text, intent.data?.scheme, intent.data?.schemeSpecificPart)) {
+        @Suppress("DEPRECATION") // the typed getter needs API 33
+        val stream = if (intent.action == Intent.ACTION_SEND) runCatching { intent.getParcelableExtra<android.net.Uri>(Intent.EXTRA_STREAM)?.toString() }.getOrNull() else null
+        when (val r = IncomingText.photo(intent.action, intent.type, stream, packageName) ?: IncomingText.route(intent.action, intent.type, text, intent.data?.scheme, intent.data?.schemeSpecificPart)) {
             is Incoming.Prefill -> vm.requestPrefill(r.text)
             is Incoming.Link -> vm.requestLink(r.url)
             Incoming.ClipboardOnFocus -> scanClipboardOnFocus = true
             Incoming.Watchlist -> vm.requestPage("watch")
             Incoming.Cleanup -> vm.requestPage("cleanup")
+            is Incoming.Photo -> vm.requestPhoto(r.uri)
             Incoming.Breaches -> vm.requestPage("breaches")
             null -> return
         }

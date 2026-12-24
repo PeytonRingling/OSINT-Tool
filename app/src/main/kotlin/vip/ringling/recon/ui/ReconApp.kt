@@ -123,6 +123,9 @@ fun ReconApp() {
     // A link shared into Recon opens the Lab's link inspector.
     val sharedLink by main.pendingLink.collectAsStateWithLifecycle()
     androidx.compose.runtime.LaunchedEffect(sharedLink) { if (sharedLink != null) nav.goTab(Tab.LAB) }
+    // A shared picture opens its photo cleaner.
+    val sharedPhoto by main.pendingPhoto.collectAsStateWithLifecycle()
+    LaunchedEffect(sharedPhoto) { if (sharedPhoto != null) nav.goTab(Tab.LAB) }
     // A tapped notification.
     val openPage by main.openPage.collectAsStateWithLifecycle()
     LaunchedEffect(openPage) { openPage?.let { main.consumePage(); nav.navigate(it) { launchSingleTop = true } } }
@@ -219,8 +222,14 @@ fun ReconApp() {
                         )
                     }
                     composable(Tab.LAB.route) {
-                        val incoming by main.pendingLink.collectAsStateWithLifecycle()
-                        vip.ringling.recon.ui.lab.LabScreen(hiltViewModel(), onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, incomingLink = incoming, onIncomingUsed = main::consumeLink, contentPadding = pad, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } })
+                        vip.ringling.recon.ui.lab.LabScreen(
+                            hiltViewModel(),
+                            vip.ringling.recon.ui.lab.LabActions(
+                                onPivot = { q -> main.requestSearch(q); nav.goTab(Tab.HOME) }, onPasswords = { nav.navigate("passwords") { launchSingleTop = true } },
+                                onGuides = { nav.navigate("guides") { launchSingleTop = true } }, onSave = actions.saveFile,
+                            ),
+                            incoming = vip.ringling.recon.ui.lab.LabIncoming(sharedLink, sharedPhoto) { main.consumeLink(); main.consumePhoto() }, contentPadding = pad,
+                        )
                     }
                     composable(Tab.SETTINGS.route) {
                         val vm: SettingsViewModel = hiltViewModel()
@@ -370,8 +379,10 @@ fun ReconApp() {
                         vip.ringling.recon.ui.log.TargetHistoryRoute(pad, onBack = { nav.back() }, onOpen = { id -> nav.navigate("results/$id") { launchSingleTop = true } }, onRescan = radarVm::rerun)
                     }
                     composable("plan") {
-                        vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } })
+                        vip.ringling.recon.ui.plan.PlanRoute(pad, onBack = { nav.back() }, onOpen = { i -> nav.navigate("finding/${android.net.Uri.encode(i.finding.id)}?record=${android.net.Uri.encode(i.recordId)}") { launchSingleTop = true } }, onGuides = { nav.navigate("guides") { launchSingleTop = true } })
                     }
+                    composable("guides") { vip.ringling.recon.ui.guides.GuidesRoute(pad, onBack = { nav.back() }, onOpen = { nav.navigate("guides/$it") { launchSingleTop = true } }) }
+                    composable("guides/{id}") { entry -> vip.ringling.recon.ui.guides.GuideRoute(entry.arguments?.getString("id"), pad, onBack = { nav.back() }, onOpenLink = actions.detail.onOpenUrl) }
                     composable("known") {
                         vip.ringling.recon.ui.known.KnownRoute(pad, onBack = { nav.back() }, onOpen = { s -> nav.navigate("finding/${android.net.Uri.encode(s.finding.id)}?record=${android.net.Uri.encode(s.recordId)}") { launchSingleTop = true } })
                     }
@@ -404,7 +415,7 @@ fun ReconApp() {
                         val reveal = vip.ringling.recon.ui.detail.rememberLeakReveal(hiltViewModel(), revealFor)
                         CompositionLocalProvider(LocalSharedScopes provides SharedScopes(this@SharedTransitionLayout, this)) {
                             Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep), onBack = { nav.back() }, contentPadding = pad, handled = handled, doneSteps = doneSteps, reveal = reveal) }
+                                f?.let { FindingDetail(it, actions.detail.copy(onHandled = vm::setHandled, onStep = vm::setStep, onGuide = { nav.navigate("guides/$it") { launchSingleTop = true } }), onBack = { nav.back() }, contentPadding = pad, handled = handled, doneSteps = doneSteps, reveal = reveal) }
                             }
                         }
                     }

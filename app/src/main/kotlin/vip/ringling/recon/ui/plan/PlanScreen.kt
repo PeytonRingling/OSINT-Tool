@@ -74,15 +74,15 @@ class PlanViewModel @Inject constructor(plan: ActionPlan, private val handled: H
 }
 
 @Composable
-fun PlanRoute(pad: PaddingValues, onBack: () -> Unit, onOpen: (FixItem) -> Unit) {
+fun PlanRoute(pad: PaddingValues, onBack: () -> Unit, onOpen: (FixItem) -> Unit, onGuides: () -> Unit = {}) {
     val vm: PlanViewModel = hiltViewModel()
     val st by vm.state.collectAsStateWithLifecycle()
-    PlanScreen(st, onBack, vm::mark, onOpen, contentPadding = pad)
+    PlanScreen(st, onBack, vm::mark, onOpen, contentPadding = pad, onGuides = onGuides)
 }
 
 /** Every fix across the saved scans, most helpful first, with what is already done. */
 @Composable
-fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Boolean) -> Unit, onOpen: (FixItem) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues()) {
+fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Boolean) -> Unit, onOpen: (FixItem) -> Unit, modifier: Modifier = Modifier, contentPadding: PaddingValues = PaddingValues(), onGuides: () -> Unit = {}) {
     val sig = ReconTheme.signal
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val c = state.checkup
@@ -122,6 +122,7 @@ fun PlanScreen(state: PlanUiState, onBack: () -> Unit, onMark: (CheckupFix, Bool
                 else Empty("Nothing done yet", "Fixes you finish move here.")
             }
             items(list, key = { "$tab-${it.title}" }) { f -> FixCard(f, done = tab == 1, canMark = state.canMark, onMark, onOpen) }
+            item(key = "guides") { vip.ringling.recon.ui.guides.GuideRow("Something already went wrong?", "Steps for a scam, a hacked account or a stolen identity", onGuides) }
         }
     }
 }
