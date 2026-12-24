@@ -19,8 +19,8 @@ def fetch(url):
     req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.8"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r: return r.status, r.read(200000).decode("utf-8", "replace"), r.geturl()
-    except urllib.error.HTTPError as e: return e.code, "", ""
-    except Exception: return None, "", ""
+    except urllib.error.HTTPError as e: return e.code, "", f"server {e.headers.get('Server', '-')}"
+    except Exception as e: return None, "", f"{type(e).__name__}: {e}"
 
 seen = {}  # (site, handle) -> what came back, printed for drifted sites so a run on another network can be diagnosed
 
@@ -53,4 +53,6 @@ handles = {s["name"]: k for s, k in sites}
 for n, a, b in drift:
     print(f"DRIFT {n}: known account -> {a}, random handle -> {b}")
     print(f"      known account answered: {seen[(n, handles[n])]}")
+for n, a, b in results:
+    if "err" in (a, b): print(f"INCONCLUSIVE {n}: known account -> {a}, random handle -> {b} | {seen[(n, handles[n])]}")
 sys.exit(1 if drift else 0)
