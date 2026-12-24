@@ -28,6 +28,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.lastOrNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.toList
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -42,10 +43,17 @@ import vip.ringling.recon.domain.OsintSource
 import vip.ringling.recon.domain.ScanInput
 import vip.ringling.recon.domain.scorable
 
-data class WatchItem(val email: String, val knownCount: Int, val lastChecked: Long)
+/** A watched target; [known] says what its baseline holds, e.g. "12 known breaches". */
+data class WatchItem(val email: String, val known: String, val lastChecked: Long, val type: InputType = InputType.EMAIL)
+
+/** One change a daily check found. */
+data class WatchAlert(val id: Long, val raw: String, val type: InputType, val what: String, val items: List<String>, val ts: Long, val seen: Boolean)
 
 /** Pure diff logic, kept separate from Android so it is unit-tested. */
 object WatchLogic {
+    /** What can be watched. */
+    val types = setOf(InputType.EMAIL, InputType.USERNAME, InputType.DOMAIN)
+
     private val baseFacts = setOf("Records found", "Leaks listed", "Endpoint", "Queries left", "…")
 
     /** Stable identifiers of every breach/leak in a breach scan; null when a lookup failed (so we neither alert nor update the baseline). */
@@ -122,6 +130,30 @@ object WatchLogic {
         }.joinToString(" · ").replaceFirstChar { it.uppercase() }
     }
 
+    /** The new things one by one, for the alert list. */
+    fun details(type: InputType, fresh: Set<String>): List<String> = fresh.sorted().mapNotNull { t ->
+        val rest = t.substringAfter(':')
+        when {
+            t.startsWith("sub:") -> rest
+            t.startsWith("account:") -> "Account on $rest"
+            t.startsWith("whois:") -> rest.split('|').filter { it.substringAfter('=').isNotEmpty() }.joinToString("\n") { it.replaceFirst("=", ": ") }.ifEmpty { null }
+            t.startsWith("wayback:") -> "Captured $rest"
+            t.startsWith("hibp-") -> "${t.removePrefix("hibp-")} (Have I Been Pwned)"
+            t.startsWith("leakcheck-") -> "${t.removePrefix("leakcheck-")} (LeakCheck)"
+            else -> null
+        }
+    }
+
+    /** How many of the known things are worth counting, named for the target's type. */
+    fun knownLabel(type: InputType, known: Set<String>): String {
+        fun n(count: Int, one: String, many: String = one + "s") = "$count known ${if (count == 1) one else many}"
+        return when (type) {
+            InputType.USERNAME -> n(known.count { it.startsWith("account:") }, "account")
+            InputType.DOMAIN -> n(known.count { it.startsWith("sub:") }, "subdomain")
+            else -> n(known.count { ':' !in it }, "breach", "breaches")
+        }
+    }
+
     /** New identifiers since the last check. A first check (no baseline) records silently. */
     fun newItems(known: Set<String>?, now: Set<String>): Set<String> = if (known == null) emptySet() else now - known
 }
@@ -137,8 +169,23 @@ class WatchRepository @Inject constructor(private val dao: WatchDao) {
         dao.upsert(WatchEntity(e, e, type.name, "null", 0L, now))
     }
 
-    suspend fun remove(email: String) = dao.delete(email)
+    suspend fun remove(id: String) { dao.delete(id); dao.deleteEvents(id) }
+
+    val alerts: Flow<List<WatchAlert>> = dao.events().map { l ->
+        l.map { e -> WatchAlert(e.id, e.raw, runCatching { InputType.valueOf(e.type) }.getOrDefault(InputType.EMAIL), e.what, e.items.lines().filter { it.isNotBlank() }, e.ts, e.seen) }
+    }
+
+    /** Keeps what a check found, so it can still be read after the notification is gone. */
+    suspend fun log(e: WatchEntity, type: InputType, fresh: Set<String>, now: Long) {
+        dao.addEvent(vip.ringling.recon.data.db.WatchEventEntity(watchId = e.id, raw = e.raw, type = type.name, what = WatchLogic.describe(type, fresh), items = WatchLogic.details(type, fresh).joinToString("\n"), ts = now))
+        dao.trimEvents()
+    }
+    suspend fun markSeen() = dao.markEventsSeen()
     suspend fun all() = dao.snapshot()
+    fun item(e: WatchEntity): WatchItem {
+        val type = runCatching { InputType.valueOf(e.type) }.getOrDefault(InputType.EMAIL)
+        return WatchItem(e.raw, WatchLogic.knownLabel(type, known(e).orEmpty()), e.lastChecked, type)
+    }
     suspend fun record(e: WatchEntity, signature: Set<String>, now: Long, changed: Boolean = WatchLogic.newItems(known(e), signature).isNotEmpty()) =
         dao.recordCheck(e.id, e.type, json.encodeToString(signature.sorted()), now, if (changed) now else e.lastChange)
 
@@ -161,7 +208,7 @@ class WatchChecker(private val repo: WatchRepository, private val source: OsintS
             val sig = WatchLogic.signatureFor(type, findings, known) ?: continue
             val fresh = WatchLogic.newItems(known, sig)
             // 0 rows: the watch was removed while its lookups ran, so there is nothing to alert about.
-            if (repo.record(w, sig, now, changed = fresh.isNotEmpty()) > 0 && fresh.isNotEmpty()) alerts[w.raw] = fresh
+            if (repo.record(w, sig, now, changed = fresh.isNotEmpty()) > 0 && fresh.isNotEmpty()) { repo.log(w, type, fresh, now); alerts[w.raw] = fresh }
         }
         return alerts
     }
@@ -192,10 +239,22 @@ object WatchScheduler {
     /** Baseline a newly watched address right away instead of waiting a day. */
     fun runNow(context: Context) {
         // One at a time: each run covers the whole watchlist, so adding several watches in a row must not check all of them once per addition.
-        WorkManager.getInstance(context).enqueueUniqueWork("recon-watch-now", androidx.work.ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<WatchWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, androidx.work.ExistingWorkPolicy.REPLACE, OneTimeWorkRequestBuilder<WatchWorker>().setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()).build())
     }
 
     private const val NAME = "recon-watch"
+    private const val NOW = "recon-watch-now"
+
+    /** Whether a check the user asked for is running, waiting for a connection, or neither. */
+    enum class Now { IDLE, WAITING, RUNNING }
+    fun now(context: Context): Flow<Now> = WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(NOW).map { infos ->
+        when {
+            infos.any { it.state == androidx.work.WorkInfo.State.RUNNING } -> Now.RUNNING
+            infos.any { it.state == androidx.work.WorkInfo.State.ENQUEUED } -> Now.WAITING
+            else -> Now.IDLE
+        }
+    }
+
     fun sync(context: Context, hasWatches: Boolean): androidx.work.Operation {
         val wm = WorkManager.getInstance(context)
         if (!hasWatches) return wm.cancelUniqueWork(NAME)
@@ -222,7 +281,7 @@ object Notifier {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
         val nm = ctx.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Watchlist alerts", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val open = PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java).setAction(vip.ringling.recon.domain.IncomingText.ACTION_WATCHLIST), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val who = mask(value, type)
         val n = NotificationCompat.Builder(ctx, CHANNEL).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Watched target changed: $who")
             .setContentText(what).setStyle(NotificationCompat.BigTextStyle().bigText(what))

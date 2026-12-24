@@ -9,10 +9,13 @@ sealed interface Incoming {
     data class Link(val url: String) : Incoming
     /** Read the clipboard into the search box once the window has focus. */
     data object ClipboardOnFocus : Incoming
+    /** Open the watchlist (a tapped alert). */
+    data object Watchlist : Incoming
 }
 
 object IncomingText {
     const val ACTION_SCAN_CLIPBOARD = "vip.ringling.recon.SCAN_CLIPBOARD"
+    const val ACTION_WATCHLIST = "vip.ringling.recon.WATCHLIST"
 
     /** Maps an intent's parts to what to do; null = ignore. Any app can send these (the activity is exported), so none of them searches. */
     fun route(action: String?, mimeType: String?, text: String?, scheme: String?, schemeSpecificPart: String?): Incoming? {
@@ -21,6 +24,7 @@ object IncomingText {
             "android.intent.action.PROCESS_TEXT" -> clean(text)
             "android.intent.action.VIEW", "android.intent.action.SENDTO", "android.intent.action.DIAL" -> fromUri(scheme, schemeSpecificPart)
             ACTION_SCAN_CLIPBOARD -> return Incoming.ClipboardOnFocus
+            ACTION_WATCHLIST -> return Incoming.Watchlist
             else -> null
         } ?: return null
         return if (action != "android.intent.action.VIEW" && isLink(query)) Incoming.Link(query) else Incoming.Prefill(query)

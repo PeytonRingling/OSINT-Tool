@@ -62,46 +62,25 @@ internal fun buildCaseView(file: CaseFile, bySnap: Map<String, List<ScanSnapshot
     )
 }
 
-data class CasesUiState(val cases: List<CaseView> = emptyList(), val watches: List<WatchItem> = emptyList())
+data class CasesUiState(val cases: List<CaseView> = emptyList(), val watching: Int = 0, val newAlerts: Int = 0)
 
 @HiltViewModel
 class CasesViewModel @Inject constructor(
     private val repo: CaseFileRepository,
     snapshots: SnapshotRepository,
     history: HistoryRepository,
-    private val watch: WatchRepository,
-    @ApplicationContext private val context: Context,
+    watch: WatchRepository,
 ) : ViewModel() {
-    val state: StateFlow<CasesUiState> = combine(repo.cases, snapshots.snapshots, history.records, watch.items) { cases, snaps, records, watches ->
+    val state: StateFlow<CasesUiState> = combine(repo.cases, snapshots.snapshots, history.records, watch.items, watch.alerts) { cases, snaps, records, watches, alerts ->
         val latest = records.groupBy { it.input.type to it.input.raw }.mapValues { (_, l) -> l.maxBy { it.timestampMillis }.findings }
         val bySnap = snaps.groupBy { it.key }
         CasesUiState(
             cases.map { c -> buildCaseView(c, bySnap) { t -> latest[t.type to t.value].orEmpty() } },
-            watches.map { w -> WatchItem(w.raw, watch.known(w)?.size ?: -1, w.lastChecked) },
+            watches.size, alerts.count { !it.seen },
         )
     }.flowOn(Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), CasesUiState())
 
     fun create(name: String, first: CaseTarget? = null, onCreated: (String) -> Unit = {}) = viewModelScope.launch { onCreated(repo.create(name, first)) }
-
-    fun addWatch(raw: String) = viewModelScope.launch {
-        if (TemporarySession.active) {
-            android.widget.Toast.makeText(context, "End the temporary session before changing watches.", android.widget.Toast.LENGTH_SHORT).show()
-            return@launch
-        }
-        val type = InputDetector.detect(raw)?.takeIf { it == InputType.EMAIL || it == InputType.USERNAME || it == InputType.DOMAIN } ?: return@launch
-        watch.add(InputDetector.normalize(raw, type), type = type)
-        WatchScheduler.sync(context, true)
-        WatchScheduler.runNow(context)
-    }
-
-    fun removeWatch(email: String) = viewModelScope.launch {
-        if (TemporarySession.active) {
-            android.widget.Toast.makeText(context, "End the temporary session before changing watches.", android.widget.Toast.LENGTH_SHORT).show()
-            return@launch
-        }
-        watch.remove(email)
-        WatchScheduler.sync(context, watch.all().isNotEmpty())
-    }
 }
 
 @HiltViewModel

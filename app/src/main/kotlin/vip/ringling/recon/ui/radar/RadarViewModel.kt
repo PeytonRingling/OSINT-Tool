@@ -58,6 +58,7 @@ class RadarViewModel @Inject constructor(
     private val snapshots: vip.ringling.recon.data.SnapshotRepository,
     plan: vip.ringling.recon.data.ActionPlan,
     cleanup: vip.ringling.recon.data.CleanupRepository,
+    known: vip.ringling.recon.data.KnownData,
 ) : ViewModel() {
 
     private val query = MutableStateFlow("")
@@ -90,6 +91,9 @@ class RadarViewModel @Inject constructor(
 
     /** Accounts the saved scans found that nobody has decided about yet. */
     val toCleanUp: StateFlow<Int> = cleanup.view.map { it.toReview }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
+
+    /** Kinds of detail the saved scans say leaked. */
+    val leakedKinds: StateFlow<Int> = known.source.map { it.profile().leaked.size }.flowOn(kotlinx.coroutines.Dispatchers.Default).stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
 
     /** How many modules are on, on its own, for the rail outside the radar. */
     val armed: StateFlow<Int> = state.map { it.armed }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), RadarUiState().armed)

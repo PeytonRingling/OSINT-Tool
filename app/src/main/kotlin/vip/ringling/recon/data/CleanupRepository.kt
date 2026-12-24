@@ -21,7 +21,7 @@ import vip.ringling.recon.domain.ScanInput
 
 private val Context.cleanupStore by preferencesDataStore("recon_cleanup")
 
-data class CleanupView(val groups: List<AccountGroup>, val hidden: Int, val brokers: Map<String, BrokerMark>) {
+data class CleanupView(val groups: List<AccountGroup>, val hidden: Int, val brokers: Map<String, BrokerMark>, val hiddenTargets: Set<ScanInput> = emptySet()) {
     val toReview: Int get() = groups.sumOf { it.toReview.size }
 }
 
@@ -36,7 +36,7 @@ class CleanupRepository @Inject constructor(@ApplicationContext private val cont
         val marks = decode(p[accounts], AccountChoice.entries) { c, at -> AccountMark(c, at) }
         val hidden = p[hiddenTargets].orEmpty()
         val (off, on) = AccountCleanup.build(records) { t, site -> marks[key(t, site)] }.partition { key(it.target) in hidden }
-        CleanupView(on, off.size, decode(p[brokers], BrokerState.entries) { s, at -> BrokerMark(s, at) })
+        CleanupView(on, off.size, decode(p[brokers], BrokerState.entries) { s, at -> BrokerMark(s, at) }, off.map { it.target }.toSet())
     }.flowOn(Dispatchers.Default)
 
     /** Null [choice] puts the account back to review. */

@@ -19,7 +19,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -46,6 +45,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.data.net.ProxyMode
 import vip.ringling.recon.data.settings.AppSettings
 import vip.ringling.recon.data.settings.ThemeMode
@@ -241,7 +241,7 @@ private fun ProtectionSection(state: SettingsUiState, a: SettingsActions) {
         SwitchRow("Temporary session", "New scans aren't saved, and cases stay in memory until you end the session or Recon closes. Saved history, settings and scheduled work aren't affected.", temporary != null) {
             if (it) a.onTemporary(true) else ending = true
         }
-        if (ending) AlertDialog(
+        if (ending) SignalAlert(
             onDismissRequest = { ending = false },
             title = { Text("End temporary session?") },
             text = { Text("Discard temporary cases and the current scan, then return to saved cases.") },
@@ -518,7 +518,7 @@ private fun BackupSection(state: SettingsUiState, a: SettingsActions) {
 private fun ScansSection(state: SettingsUiState, a: SettingsActions) {
     val sig = ReconTheme.signal
     var confirm by remember { mutableStateOf(false) }
-    if (confirm) AlertDialog(
+    if (confirm) SignalAlert(
         onDismissRequest = { confirm = false }, title = { Text("Delete scan history?") },
         text = { Text("Removes ${state.historyCount} saved scans (and the Log built from them) from this device. Cases keep their targets.") },
         confirmButton = { TextButton(onClick = { confirm = false; a.onClearHistory() }) { Text("Delete") } },
@@ -545,7 +545,7 @@ private fun ScansSection(state: SettingsUiState, a: SettingsActions) {
 private fun ResetSection(a: SettingsActions) {
     val sig = ReconTheme.signal
     var wipe by remember { mutableStateOf(false) }
-    if (wipe) AlertDialog(
+    if (wipe) SignalAlert(
         onDismissRequest = { wipe = false }, title = { Text("Wipe everything?") },
         text = { Text("Android will close Recon, delete all private app data including scans, cases, keys and settings, and reset permissions. This cannot be undone. Files exported outside the app will remain.") },
         confirmButton = { TextButton(onClick = { wipe = false; a.onWipe() }) { Text("Wipe everything", color = sig.alertText) } },

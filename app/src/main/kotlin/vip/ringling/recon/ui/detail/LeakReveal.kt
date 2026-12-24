@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -49,6 +48,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.data.OwnAddresses
 import vip.ringling.recon.data.net.Endpoints
 import vip.ringling.recon.data.net.Http
@@ -178,7 +178,7 @@ fun LeakRevealCard(state: LeakRevealState, onOwn: (Boolean) -> Unit, onReveal: (
             state.error?.let { Text(it, color = sig.alertText, style = body) }
         }
     }
-    if (confirm) AlertDialog(
+    if (confirm) SignalAlert(
         onDismissRequest = { confirm = false },
         title = { Text("Is this your address?") },
         text = { Text("${state.email}\n\nOnly confirm an address that belongs to you. Recon will then be able to show its leaked passwords and personal details.") },

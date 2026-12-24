@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,6 +18,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.domain.PaidAction
 
 /** Cost-bearing lookups are never automatic: this card shows the price, and the button opens an explicit confirmation. */
@@ -27,7 +27,7 @@ fun PaidActionCard(action: PaidAction, onConfirmed: () -> Unit, modifier: Modifi
     val cs = MaterialTheme.colorScheme
     var confirming by rememberSaveable { mutableStateOf(initiallyConfirming) }
     if (confirming) {
-        AlertDialog(
+        SignalAlert(
             onDismissRequest = { confirming = false },
             title = { Text(if (action.cost.startsWith("Free", ignoreCase = true)) "Run this lookup?" else "Run a paid lookup?") },
             text = { PaidConfirmBody(action) },

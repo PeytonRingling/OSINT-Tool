@@ -99,6 +99,19 @@ data class WatchEntity(
     val lastChange: Long,
 )
 
+/** Something a daily watch check found. [items] is one change per line. Newest [WatchDao.MAX_EVENTS] are kept. */
+@Entity(tableName = "watch_event")
+data class WatchEventEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val watchId: String,
+    val raw: String,
+    val type: String,
+    val what: String,
+    val items: String,
+    val ts: Long,
+    val seen: Boolean = false,
+)
+
 @Dao
 interface CaseDao {
     @Query("SELECT * FROM case_items ORDER BY addedAt DESC")
@@ -285,9 +298,29 @@ interface WatchDao {
 
     @Query("DELETE FROM watch WHERE id = :id")
     suspend fun delete(id: String)
+
+    @Query("SELECT * FROM watch_event ORDER BY ts DESC, id DESC")
+    fun events(): Flow<List<WatchEventEntity>>
+
+    @Insert
+    suspend fun addEvent(e: WatchEventEntity)
+
+    @Query("DELETE FROM watch_event WHERE id NOT IN (SELECT id FROM watch_event ORDER BY ts DESC, id DESC LIMIT $MAX_EVENTS)")
+    suspend fun trimEvents()
+
+    @Query("UPDATE watch_event SET seen = 1 WHERE seen = 0")
+    suspend fun markEventsSeen()
+
+    @Query("DELETE FROM watch_event WHERE watchId = :watchId")
+    suspend fun deleteEvents(watchId: String)
+
+    @Query("DELETE FROM watch_event WHERE ts < :cutoff")
+    suspend fun deleteEventsBefore(cutoff: Long)
+
+    companion object { const val MAX_EVENTS = 200 }
 }
 
-@Database(entities = [ScanEntity::class, CaseEntity::class, WatchEntity::class, SnapshotEntity::class, CaseFileEntity::class, CaseTargetEntity::class, CaseNoteEntity::class, NotebookEntry::class], version = 6, exportSchema = false)
+@Database(entities = [ScanEntity::class, CaseEntity::class, WatchEntity::class, SnapshotEntity::class, CaseFileEntity::class, CaseTargetEntity::class, CaseNoteEntity::class, NotebookEntry::class, WatchEventEntity::class], version = 7, exportSchema = false)
 abstract class HistoryDb : RoomDatabase() {
     abstract fun storage(): StorageDao
     abstract fun scans(): ScanDao
@@ -297,6 +330,11 @@ abstract class HistoryDb : RoomDatabase() {
     abstract fun caseFiles(): CaseFileDao
 
     companion object {
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `watch_event` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `watchId` TEXT NOT NULL, `raw` TEXT NOT NULL, `type` TEXT NOT NULL, `what` TEXT NOT NULL, `items` TEXT NOT NULL, `ts` INTEGER NOT NULL, `seen` INTEGER NOT NULL)")
+            }
+        }
         val MIGRATION_5_6 = object : Migration(5, 6) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("CREATE TABLE notebook (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, caseId TEXT NOT NULL, source TEXT NOT NULL, body TEXT NOT NULL, confidence TEXT NOT NULL, ts INTEGER NOT NULL, FOREIGN KEY(caseId) REFERENCES cases(id) ON UPDATE NO ACTION ON DELETE CASCADE)")

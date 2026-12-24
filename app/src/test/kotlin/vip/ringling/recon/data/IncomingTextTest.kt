@@ -41,4 +41,8 @@ class IncomingTextTest {
         assertEquals("https://example.com/x", n("example.com/x")); assertEquals("HTTP://a.org", n("HTTP://a.org"))
         listOf("", "  ", "javascript:alert(1)", "intent://x#Intent;end", "tel:123", "file:///etc/passwd", "two words.com", "localhost").forEach { assertEquals(null, n(it), it) }
     }
+
+    @Test fun aTappedAlertOnlyOpensTheWatchlist() {
+        assertEquals(vip.ringling.recon.domain.Incoming.Watchlist, vip.ringling.recon.domain.IncomingText.route(vip.ringling.recon.domain.IncomingText.ACTION_WATCHLIST, null, "a@b.com", null, null))
+    }
 }

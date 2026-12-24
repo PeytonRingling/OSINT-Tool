@@ -24,7 +24,7 @@ object NetModule {
             // The real database stays on disk untouched; this session works in memory and System → Data says why.
             return Room.inMemoryDatabaseBuilder(c, HistoryDb::class.java).build()
         }
-        val builder = Room.databaseBuilder(c, HistoryDb::class.java, "recon.db").addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5, HistoryDb.MIGRATION_5_6)
+        val builder = Room.databaseBuilder(c, HistoryDb::class.java, "recon.db").addMigrations(HistoryDb.MIGRATION_1_2, HistoryDb.MIGRATION_2_3, HistoryDb.MIGRATION_3_4, HistoryDb.MIGRATION_4_5, HistoryDb.MIGRATION_5_6, HistoryDb.MIGRATION_6_7)
         pass?.let { builder.openHelperFactory(net.zetetic.database.sqlcipher.SupportOpenHelperFactory(it)) }
         return builder.build()
     }

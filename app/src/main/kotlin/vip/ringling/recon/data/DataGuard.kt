@@ -17,13 +17,14 @@ class DataGuard @Inject constructor(
     @ApplicationContext private val context: Context,
     private val db: vip.ringling.recon.data.db.HistoryDb,
 ) {
-    /** Deletes scans (history rows and their Log snapshots) older than [days]; 0 keeps everything. Cases, notes and the watchlist are untouched. */
+    /** Deletes scans (history rows and their Log snapshots) and watch alerts older than [days]; 0 keeps everything. Cases, notes and the watchlist itself are untouched. */
     suspend fun purgeOlderThan(days: Int, now: Long = System.currentTimeMillis()) {
         if (days <= 0) return
         val cutoff = now - days * DAY
         db.withTransaction {
             db.scans().deleteBefore(cutoff)
             db.snapshots().deleteBefore(cutoff)
+            db.watches().deleteEventsBefore(cutoff)
         }
     }
 

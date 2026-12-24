@@ -3,7 +3,6 @@ package vip.ringling.recon.ui.settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -16,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import vip.ringling.recon.ui.signal.SignalAlert
 import vip.ringling.recon.data.BackupCrypto
 
 /** Asks for the backup passphrase: twice when creating a backup ([confirm]), once when opening one. */
@@ -26,7 +26,7 @@ fun PassphraseDialog(title: String, message: String, confirm: Boolean, error: St
     val tooShort = pass.length < BackupCrypto.MIN_PASSPHRASE
     val mismatch = confirm && again.isNotEmpty() && again != pass
     val ok = !tooShort && (!confirm || again == pass)
-    AlertDialog(
+    SignalAlert(
         onDismissRequest = onDismiss,
         title = { Text(title) },
         text = {

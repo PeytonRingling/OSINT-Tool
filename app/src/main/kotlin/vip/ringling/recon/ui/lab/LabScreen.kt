@@ -17,6 +17,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.automirrored.outlined.Message
@@ -78,7 +80,7 @@ private val tools = listOf(
 
 /** The Lab tab: small one-shot tools that answer "is this message / link / password safe?" without creating a scan. */
 @Composable
-fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = Modifier, incomingLink: String? = null, onIncomingUsed: () -> Unit = {}, contentPadding: PaddingValues = PaddingValues(), initialTool: Int = 0, initialMessage: String = "") {
+fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = Modifier, incomingLink: String? = null, onIncomingUsed: () -> Unit = {}, contentPadding: PaddingValues = PaddingValues(), initialTool: Int = 0, initialMessage: String = "", onPasswords: () -> Unit = {}) {
     val sig = ReconTheme.signal
     var tool by rememberSaveable { mutableStateOf(initialTool) }
     var prefill by remember { mutableStateOf<String?>(null) }
@@ -97,7 +99,7 @@ fun LabScreen(vm: LabViewModel, onPivot: (String) -> Unit, modifier: Modifier = 
             2 -> LinkTool(vm, onPivot, prefill, initialUrl = typed, onPrefillUsed = { prefill = null; typed = null })
             3 -> QrTool { prefill = it; tool = 2 }
             4 -> DecodeTool()
-            else -> PasswordTool(vm)
+            else -> PasswordTool(vm, onPasswords)
         }
     }
 }
@@ -248,7 +250,7 @@ private fun LinkTool(vm: LabViewModel, onPivot: (String) -> Unit, prefill: Strin
 }
 
 @Composable
-private fun PasswordTool(vm: LabViewModel) {
+private fun PasswordTool(vm: LabViewModel, onAll: () -> Unit) {
     val sig = ReconTheme.signal
     val scope = rememberCoroutineScope()
     var pw by remember { mutableStateOf("") }
@@ -272,6 +274,15 @@ private fun PasswordTool(vm: LabViewModel) {
         }
     }, Modifier.fillMaxWidth(), filled = true, enabled = pw.isNotEmpty() && !busy)
     msg?.let { (text, ok) -> Text(text, color = if (ok) sig.safeText else sig.alertText, style = MaterialTheme.typography.titleSmall) }
+    HairPanel(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(onClickLabel = "Check all saved passwords", onClick = onAll).padding(14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Check all of them", color = sig.text, style = MaterialTheme.typography.titleMedium)
+                Text("Leaked, reused and weak passwords in your password manager\u2019s export.", color = sig.muted, style = MaterialTheme.typography.bodySmall)
+            }
+            Icon(androidx.compose.material.icons.Icons.AutoMirrored.Rounded.KeyboardArrowRight, null, tint = sig.muted)
+        }
+    }
     PasswordMakerCard()
 }
 
