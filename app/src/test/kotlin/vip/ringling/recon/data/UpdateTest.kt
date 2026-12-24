@@ -43,8 +43,8 @@ class UpdateTest {
         val notFound = server("/gh/" to { MockResponse().setResponseCode(404) })
         notFound.first.use {
             val repo = UpdateRepository(Http(), it.endpoints())
-            assertTrue("GitHub token" in assertFailsWith<UpdateException> { repo.latest(null) }.message!!)
-            assertTrue("Contents: read" in assertFailsWith<UpdateException> { repo.latest("t") }.message!!)
+            assertTrue("no release" in assertFailsWith<UpdateException> { repo.latest(null) }.message!!)
+            assertTrue("saved GitHub token" in assertFailsWith<UpdateException> { repo.latest("t") }.message!!)
         }
         val unauthorized = server("/gh/" to { MockResponse().setResponseCode(401) })
         unauthorized.first.use { assertTrue("rejected the token" in assertFailsWith<UpdateException> { UpdateRepository(Http(), it.endpoints()).latest("bad") }.message!!) }

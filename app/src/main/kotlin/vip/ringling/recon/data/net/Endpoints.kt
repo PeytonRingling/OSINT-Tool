@@ -17,6 +17,8 @@ data class Endpoints(
     val notes800: String = "https://800notes.com",
     val veriphone: String = "https://api.veriphone.io/v2",
     val twilio: String = "https://lookups.twilio.com/v2",
+    /** Account details, free: only used to test the saved credentials. */
+    val twilioAccount: String = "https://api.twilio.com/2010-04-01",
     val archive: String = "https://archive.org",
     val internetDb: String = "https://internetdb.shodan.io",
     val ipinfo: String = "https://ipinfo.io",
