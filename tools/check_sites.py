@@ -22,8 +22,12 @@ def fetch(url):
     except urllib.error.HTTPError as e: return e.code, "", ""
     except Exception: return None, "", ""
 
+seen = {}  # (site, handle) -> what came back, printed for drifted sites so a run on another network can be diagnosed
+
 def state(site, name):
     code, body, final = fetch(site["url"].replace("{u}", urllib.parse.quote(name, safe="")))
+    title = re.search(r"<title[^>]*>([^<]*)", body, re.I)
+    seen[(site["name"], name)] = f"HTTP {code}, {len(body)} chars, title {(title.group(1).strip()[:80] if title else '-')!r}, {final[:120]}"
     if code is None: return "err"
     low = body.lower()
     if body and any(m in low for m in MARKERS) and len(body) < 20000: return "err"
@@ -44,5 +48,8 @@ with cf.ThreadPoolExecutor(16) as ex: results = list(ex.map(check, sites))
 drift = [(n, a, b) for n, a, b in results if "err" not in (a, b) and (a != "found" or b != "absent")]
 blocked = [n for n, a, b in results if "err" in (a, b)]
 print(f"{len(results)} sites checked · {len(drift)} drifted · {len(blocked)} inconclusive (blocked/unreachable) · {disabled} disabled")
-for n, a, b in drift: print(f"DRIFT {n}: known account -> {a}, random handle -> {b}")
+handles = {s["name"]: k for s, k in sites}
+for n, a, b in drift:
+    print(f"DRIFT {n}: known account -> {a}, random handle -> {b}")
+    print(f"      known account answered: {seen[(n, handles[n])]}")
 sys.exit(1 if drift else 0)
