@@ -22,7 +22,6 @@ import vip.ringling.recon.domain.Severity
 /** Generates look-alike (typosquat) variants of a domain. Pure and deterministic, so it is unit-tested. */
 object LookalikeGenerator {
     private val tlds = listOf("com", "net", "org", "co", "io", "app", "xyz", "info", "biz", "online")
-    private val twoPartSuffixes = setOf("co.uk", "org.uk", "com.au", "co.nz", "co.jp", "com.br", "co.in", "com.mx")
     private val homoglyphs = mapOf('o' to "0", 'l' to "1i", 'i' to "1l", 'a' to "4", 'e' to "3", 's' to "5", 'g' to "9q", 'b' to "6", 'm' to "rn", 'w' to "vv", 'd' to "cl")
     private val keyboard = mapOf(
         'q' to "wa", 'w' to "qes", 'e' to "wrd", 'r' to "etf", 't' to "ryg", 'y' to "tuh", 'u' to "yij", 'i' to "uok", 'o' to "ipl", 'p' to "o",
@@ -31,12 +30,7 @@ object LookalikeGenerator {
     )
 
     /** Splits "login.example.co.uk" into ("example", "co.uk") by keeping the registrable part. */
-    fun split(domain: String): Pair<String, String>? {
-        val labels = domain.lowercase().trim('.').split('.').filter { it.isNotEmpty() }
-        if (labels.size < 2) return null
-        val suffix2 = labels.takeLast(2).joinToString(".")
-        return if (suffix2 in twoPartSuffixes && labels.size >= 3) labels[labels.size - 3] to suffix2 else labels[labels.size - 2] to labels.last()
-    }
+    fun split(domain: String): Pair<String, String>? = vip.ringling.recon.domain.DomainNames.split(domain)
 
     private fun valid(label: String) = label.length in 1..63 && !label.startsWith("-") && !label.endsWith("-") && label.all { it in 'a'..'z' || it in '0'..'9' || it == '-' }
 
@@ -69,21 +63,23 @@ class LookalikeLookup @Inject constructor(http: Http, endpoints: Endpoints) : Pa
         val results = try {
             coroutineScope {
                 variants.map { v ->
-                    async { gate.withPermit { v to runCatching { doh.query(v, DnsType.A).map { it.data } }.getOrNull() } }
+                    async { gate.withPermit { v to try { doh.query(v, DnsType.A).map { it.data } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } } }
                 }.awaitAll()
             }
         } catch (e: CancellationException) { throw e }
         val answered = results.filter { it.second != null }
         if (answered.size < results.size / 2) return listOf(Finding("DOMAIN-lookalikes-error", ModuleId.DOMAIN, "Look-alike check unavailable", "Most DNS lookups failed (${results.size - answered.size} of ${results.size}). Try again.", Severity.INFO))
+        val failed = results.size - answered.size
         val live = answered.filter { it.second!!.isNotEmpty() }.map { it.first to it.second!! }
         return listOf(
             Finding(
                 id = "DOMAIN-lookalikes", module = ModuleId.DOMAIN,
                 title = if (live.isEmpty()) "No look-alike domains resolve" else "${live.size} look-alike domain${if (live.size == 1) "" else "s"} resolve",
-                detail = (if (live.isEmpty()) "None of ${variants.size} generated variants of ${input.raw} resolve right now."
+                detail = (if (live.isEmpty()) "None of the ${answered.size} variants of ${input.raw} that could be checked resolve right now."
                 else "${live.size} of ${variants.size} generated variants of ${input.raw} resolve. A resolving name is not proof of abuse: check each before drawing a conclusion.") +
+                    (if (failed > 0) "\n$failed lookup${if (failed == 1) "" else "s"} failed, so this list may be incomplete." else "") +
                     "\nVariants are typo, homoglyph, TLD-swap and similar spellings. Only DNS was asked.",
-                severity = if (live.isEmpty()) Severity.CLEAN else Severity.INFO, confidence = Confidence.MEDIUM,
+                severity = if (live.isEmpty() && failed == 0) Severity.CLEAN else Severity.INFO, confidence = Confidence.MEDIUM,
                 facts = live.take(40).map { (v, ips) -> Fact(v, ips.take(2).joinToString(", ")) },
                 pivots = live.take(10).map { Pivot("Scan ${it.first}", it.first) },
             ),

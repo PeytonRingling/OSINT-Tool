@@ -17,7 +17,7 @@ object CheckupBuilder {
             .groupBy { it.input.type to it.input.raw.trim().lowercase() }.values.map { l -> l.maxBy { it.timestampMillis } }
         if (latest.isEmpty()) return null
         fun live(r: ScanRecord) = r.findings.filter { it.scorable && it.severity == Severity.EXPOSED && !isHandled(it) }
-        val stealer = latest.filter { r -> Exposure.hasStealerLogs(r.findings) }.map { it.input.raw }
+        val stealer = latest.filter { r -> Exposure.hasStealerLogs(r.findings.filterNot(isHandled)) }.map { it.input.raw }
         val fixes = mutableListOf<CheckupFix>()
         if (stealer.isNotEmpty()) fixes += CheckupFix("Treat a device as compromised", "Stealer logs come from infected devices: scan them, then change every password.", stealer, urgent = true)
         // Same breach / finding across several targets collapses into one fix.

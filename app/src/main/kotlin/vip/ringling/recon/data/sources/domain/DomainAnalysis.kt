@@ -39,14 +39,24 @@ object DomainAnalysis {
         if (records.isEmpty()) f("ns", "NS", "No nameservers returned.", Severity.INFO)
         else f("ns", "NS", records.joinToString(" · ") { it.data.trimEnd('.') }, Severity.INFO)
 
-    fun spf(txt: List<String>): Finding {
+    private val spfAll = Regex("""(?:^|\s)([+\-~?]?)all(?:\s|$)""", RegexOption.IGNORE_CASE)
+    private val spfRedirect = Regex("""(?:^|\s)redirect=(\S+)""", RegexOption.IGNORE_CASE)
+
+    /** The domain whose policy applies instead (RFC 7208 §6.1): only when there is exactly one record and it has no "all" of its own. */
+    fun spfRedirectTarget(txt: List<String>): String? = txt.singleOrNull { it.startsWith("v=spf1", ignoreCase = true) }
+        ?.takeIf { !spfAll.containsMatchIn(it) }?.let { spfRedirect.find(it)?.groupValues?.get(1)?.trimEnd('.') }?.takeIf { '%' !in it }
+
+    /** [redirected]: the TXT records of the domain a `redirect=` points at, when there is one. */
+    fun spf(txt: List<String>, redirected: List<String>? = null): Finding {
         val spf = txt.filter { it.startsWith("v=spf1", ignoreCase = true) }
         return when {
             spf.isEmpty() -> f("spf", "SPF", "No SPF record — anyone can send mail claiming to be this domain without SPF failing.", Severity.EXPOSED)
             spf.size > 1 -> f("spf", "SPF", "Multiple SPF records (${spf.size}); receivers treat this as a permanent error.", Severity.EXPOSED, raw = spf.joinToString("\n"))
             else -> {
-                val rec = spf.single()
-                val all = Regex("""(?:^|\s)([+\-~?]?)all(?:\s|$)""").find(rec)?.groupValues?.get(1)
+                val own = spf.single()
+                val target = redirected?.singleOrNull { it.startsWith("v=spf1", ignoreCase = true) }
+                val rec = if (target == null) own else "$own → $target"
+                val all = spfAll.find(target ?: own)?.groupValues?.get(1)
                 when {
                     all == "-" -> f("spf", "SPF", "$rec — hard fail: only listed senders are accepted.", Severity.CLEAN, raw = rec)
                     all == "~" -> f("spf", "SPF", "$rec — soft fail: unlisted senders are flagged, not rejected.", Severity.INFO, raw = rec)
@@ -59,17 +69,19 @@ object DomainAnalysis {
         }
     }
 
-    fun dmarc(txt: List<String>): Finding {
+    /** [inheritedFrom]: set when the record is the organisational domain's, whose `sp=` (else `p=`) covers its subdomains. */
+    fun dmarc(txt: List<String>, inheritedFrom: String? = null): Finding {
         val rec = txt.firstOrNull { it.startsWith("v=DMARC1", ignoreCase = true) }
             ?: return f("dmarc", "DMARC", "No DMARC record at _dmarc — spoofed mail is not rejected or reported.", Severity.EXPOSED)
         val tags = rec.split(";").map { it.trim() }.filter { "=" in it }.associate { it.substringBefore("=").trim().lowercase() to it.substringAfter("=").trim() }
-        val p = tags["p"]?.lowercase()
+        val p = (if (inheritedFrom != null) tags["sp"] ?: tags["p"] else tags["p"])?.lowercase()
+        val from = if (inheritedFrom != null) " (inherited from $inheritedFrom)" else ""
         val rua = tags["rua"]
         return when (p) {
-            "reject" -> f("dmarc", "DMARC", "$rec — spoofed mail is rejected.", Severity.CLEAN, raw = rec)
-            "quarantine" -> f("dmarc", "DMARC", "$rec — spoofed mail goes to spam; consider p=reject.", Severity.CLEAN, raw = rec)
-            "none" -> f("dmarc", "DMARC · p=none", "$rec — monitoring only, spoofed mail is still delivered." + if (rua == null) " No rua= reporting address either." else "", Severity.EXPOSED, raw = rec)
-            else -> f("dmarc", "DMARC", "$rec — missing or invalid p= policy.", Severity.EXPOSED, raw = rec)
+            "reject" -> f("dmarc", "DMARC", "$rec$from — spoofed mail is rejected.", Severity.CLEAN, raw = rec)
+            "quarantine" -> f("dmarc", "DMARC", "$rec$from — spoofed mail goes to spam; consider p=reject.", Severity.CLEAN, raw = rec)
+            "none" -> f("dmarc", "DMARC · p=none", "$rec$from — monitoring only, spoofed mail is still delivered." + if (rua == null) " No rua= reporting address either." else "", Severity.EXPOSED, raw = rec)
+            else -> f("dmarc", "DMARC", "$rec$from — missing or invalid p= policy.", Severity.EXPOSED, raw = rec)
         }
     }
 
@@ -98,6 +110,9 @@ object DomainAnalysis {
 
     private val internalHints = setOf("staging", "stage", "dev", "test", "qa", "uat", "vpn", "admin", "internal", "intranet", "jira", "grafana", "jenkins", "git", "gitlab", "sso", "kibana", "prometheus", "ci", "vault", "backup", "old")
 
+    /** Every scan is saved: keep a huge domain's list from filling the database (and the watchlist's baseline). */
+    private const val MAX_STORED_NAMES = 5000
+
     private val hostname = Regex("^[a-z0-9_](?:[a-z0-9_.-]*[a-z0-9_])?$")
 
     /** crt.sh JSON → distinct subdomain names (wildcards and the apex dropped). */
@@ -117,7 +132,7 @@ object DomainAnalysis {
         val detail = "$sample." + if (risky.isNotEmpty()) " Internal-looking: ${risky.take(5).joinToString(", ")}." else ""
         return f(
             "subs", "${names.size} subdomain${if (names.size == 1) "" else "s"} (crt.sh)", detail,
-            if (risky.isNotEmpty()) Severity.EXPOSED else Severity.INFO, "https://crt.sh/?q=%25.$domain", names.joinToString("\n"),
+            if (risky.isNotEmpty()) Severity.EXPOSED else Severity.INFO, "https://crt.sh/?q=%25.$domain", names.take(MAX_STORED_NAMES).joinToString("\n"),
         )
     }
 

@@ -122,6 +122,8 @@ data class ScanSession(
 ) {
     val running: Boolean get() = statuses.values.any { it == ModuleStatus.RUNNING || it == ModuleStatus.QUEUED }
     val complete: Boolean get() = statuses.isNotEmpty() && !running
+    /** Some source didn't answer (a whole module failed, or one of its lookups did), so a missing finding doesn't mean it is gone. */
+    val anyFailed: Boolean get() = errors.isNotEmpty() || findings.any { it.id.endsWith("-error") }
     fun byModule(): Map<ModuleId, List<Finding>> = findings.groupBy { it.module }
 }
 
@@ -150,7 +152,7 @@ data class ScanRecord(
  * The same counts therefore always give the same score, whatever order results arrive in.
  */
 object RiskScore {
-    const val VERSION = 2
+    const val VERSION = 3
     const val EXPOSED_WEIGHT = 14
     const val INFO_WEIGHT = 4
 
@@ -168,7 +170,7 @@ object RiskScore {
     }
 }
 
-private val NON_EVIDENCE_SUFFIXES = listOf("-error", "-summary", "-manual", "-links", "-profile", "-offer", "-pending", "-nostate", "-none")
+private val NON_EVIDENCE_SUFFIXES = listOf("-error", "-summary", "-manual", "-links", "-profile", "-offer", "-pending", "-nostate", "-none", "-nokey")
 
 /** True when the finding is evidence about the subject (see [RiskScore]). */
 val Finding.scorable: Boolean
@@ -178,7 +180,9 @@ val Finding.scorable: Boolean
 val Finding.neutral: Boolean get() = module == ModuleId.REGISTRY || module == ModuleId.PEOPLE
 
 /** A record found by name (as opposed to a source-status or links row of the public-records module). */
-val Finding.isPersonMatch: Boolean get() = module == ModuleId.PEOPLE && id.startsWith("PEOPLE-hit-")
+val Finding.isPersonMatch: Boolean get() = module == ModuleId.PEOPLE && id.startsWith("PEOPLE-hit-") && !id.endsWith("-summary")
 
 /** An actual registrant record (as opposed to the summary / notes / "none found" rows of the registry module). */
-val Finding.isRegistryRecord: Boolean get() = module == ModuleId.REGISTRY && Regex("^REGISTRY-[A-Z]{2}-.+").matches(id)
+val Finding.isRegistryRecord: Boolean get() = module == ModuleId.REGISTRY && registryRecordId.matches(id)
+
+private val registryRecordId = Regex("^REGISTRY-[A-Z]{2}-.+")

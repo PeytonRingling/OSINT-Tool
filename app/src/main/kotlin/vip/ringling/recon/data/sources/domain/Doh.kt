@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.domain
 
+import vip.ringling.recon.data.net.textCapped
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl.Companion.toHttpUrl
@@ -23,7 +24,7 @@ class DohClient(private val http: Http, private val baseUrl: String) {
         val req = Request.Builder().url(url).header("Accept", "application/dns-json").build()
         val body = http.execute(req) { r ->
             if (r.code != 200) throw HttpException(r.code, "DNS-over-HTTPS returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         val resp = json.decodeFromString<DohResponse>(body)
         // Status 0 = NOERROR, 3 = NXDOMAIN. Anything else (SERVFAIL=2, REFUSED=5) is a real failure.

@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.people
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.URLEncoder
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
@@ -48,9 +49,29 @@ object PeopleParsers {
     /** True when every word of [query] is a whole word of [candidate] (case/accents/punctuation aside), so "Peyton Vanest" and "Michael Peyton" don't match "Peyton Ringling". */
     internal fun nameMatches(candidate: String?, query: String?): Boolean {
         if (query.isNullOrBlank()) return true
-        fun words(x: String) = java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "").split(Regex("[^a-z0-9]+")).filter { it.isNotEmpty() }
         val have = words(candidate.orEmpty()).toSet()
-        return words(query).all { it in have }
+        val want = words(query).let { w -> if (w.size > 2 && w.last() in nameSuffixes) w.dropLast(1) else w }
+        return want.isNotEmpty() && want.all { it in have }
+    }
+
+    private val marks = Regex("\\p{M}+")
+    private val notWord = Regex("[^\\p{L}\\p{N}]+")
+    private val nameSuffixes = setOf("jr", "sr", "ii", "iii", "iv", "phd", "md", "esq")
+    /** Any script: a Cyrillic or Chinese name has words too. */
+    private fun words(x: String) = java.text.Normalizer.normalize(x.lowercase(), java.text.Normalizer.Form.NFD).replace(marks, "").split(notWord).filter { it.isNotEmpty() }
+
+    /** Given and family name for sources that ask for them separately ("Martin Luther King Jr." -> Martin, King); null for a single word. */
+    internal fun givenAndFamily(name: String): Pair<String, String>? {
+        val parts = name.trim().split(' ').map { it.trim(',') }.filter { it.isNotEmpty() }
+        val core = if (parts.size > 2 && parts.last().replace(".", "").lowercase() in nameSuffixes) parts.dropLast(1) else parts
+        return if (core.size < 2) null else core.first() to core.last()
+    }
+
+    /** The response's root, which must hold one of [keys]: several of these services report an error with HTTP 200, and that is not "nothing found". */
+    private fun root(body: String, vararg keys: String): JsonObject {
+        val o = json.parseToJsonElement(body) as? JsonObject
+        if (o == null || keys.none { it in o }) throw java.io.IOException("The service sent an unexpected answer")
+        return o
     }
 
     internal fun JsonObject.s(k: String) = this[k].str()
@@ -59,14 +80,14 @@ object PeopleParsers {
 
     /** Wikidata search restricted to humans (`haswbstatement:P31=Q5`); the snippet is the entity's one-line description. */
     fun wikidata(body: String, name: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["query"]?.jsonObject?.get("search").arr().mapNotNull { e ->
+        root(body, "query")["query"]?.jsonObject?.get("search").arr().mapNotNull { e ->
             val o = e.jsonObject; val id = o.s("title") ?: return@mapNotNull null
             hit("wikidata-$id", name, o.s("snippet") ?: "Person entry on Wikidata", "https://www.wikidata.org/wiki/$id", "Wikidata (public figures)")
         }.take(5)
 
     /** ORCID public researcher profiles. */
     fun orcid(body: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["expanded-result"].arr().mapNotNull { e ->
+        root(body, "expanded-result", "num-found")["expanded-result"].arr().mapNotNull { e ->
             val o = e.jsonObject; val id = o.s("orcid-id") ?: return@mapNotNull null
             val name = listOfNotNull(o.s("given-names"), o.s("family-names")).joinToString(" ").ifBlank { o.s("credit-name") ?: id }
             val orgs = (o["institution-name"] as? JsonArray).orEmpty().mapNotNull { it.str() }
@@ -75,7 +96,7 @@ object PeopleParsers {
 
     /** CourtListener (RECAP) docket search results. */
     fun courts(body: String, base: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["results"].arr().mapNotNull { e ->
+        root(body, "results")["results"].arr().mapNotNull { e ->
             val o = e.jsonObject; val caption = o.s("caseName") ?: o.s("case_name") ?: return@mapNotNull null
             val docketId = o.s("docket_id") ?: o.s("docketNumber") ?: caption.hashCode().toString()
             val bits = listOfNotNull(o.s("court"), o.s("dateFiled")?.let { "filed ${it.take(10)}" }, o.s("docketNumber")?.let { "docket $it" })
@@ -89,7 +110,7 @@ object PeopleParsers {
 
     /** FEC individual contributions. Street addresses are deliberately never read: only city/state, employer and the gift itself. */
     fun fec(body: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["results"].arr().mapNotNull { e ->
+        root(body, "results")["results"].arr().mapNotNull { e ->
             val o = e.jsonObject
             val amount = (o["contribution_receipt_amount"] as? JsonPrimitive)?.doubleOrNull ?: return@mapNotNull null
             val committee = o["committee"]?.jsonObject?.s("name") ?: o.s("committee_name") ?: "a committee"
@@ -116,6 +137,13 @@ object PeopleParsers {
             facts = top.map { Fact("Top committee", "${it.first}: $${"%,.0f".format(it.second)}") })
     }
 
+    /** English label and aliases of each entity in a `wbgetentities&props=labels|aliases` response. */
+    fun wikidataNames(body: String): Map<String, List<String>> =
+        json.parseToJsonElement(body).jsonObject["entities"]?.jsonObject?.mapValues { (_, v) ->
+            val o = v as? JsonObject
+            listOfNotNull(((o?.get("labels") as? JsonObject)?.get("en") as? JsonObject)?.s("value")) + (o?.get("aliases") as? JsonObject)?.get("en").arr().mapNotNull { (it as? JsonObject)?.s("value") }
+        }.orEmpty()
+
     /** English-Wikipedia page title from a Wikidata `wbgetentities&props=sitelinks` response. */
     fun wikipediaTitle(body: String, qid: String): String? =
         json.parseToJsonElement(body).jsonObject["entities"]?.jsonObject?.get(qid)?.jsonObject?.get("sitelinks")?.jsonObject?.get("enwiki")?.jsonObject?.s("title")
@@ -140,14 +168,14 @@ object PeopleParsers {
 
     /** Public Bluesky profiles whose display name matches. */
     fun bluesky(body: String, name: String? = null): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["actors"].arr().mapNotNull { e ->
+        root(body, "actors")["actors"].arr().mapNotNull { e ->
             val o = e.jsonObject; val handle = o.s("handle") ?: return@mapNotNull null
             if (!nameMatches(o.s("displayName"), name)) return@mapNotNull null
             hit("bsky-${o.s("did") ?: handle}", o.s("displayName") ?: handle, listOfNotNull("@$handle", o.s("description")?.lineSequence()?.firstOrNull()?.take(160)).joinToString(" · "), "https://bsky.app/profile/$handle", "Bluesky profiles", image = o.s("avatar"))
         }.take(5)
 
     /** GitHub user search by name (logins only); [githubUser] then reads each profile. */
-    fun githubLogins(body: String): List<String> = json.parseToJsonElement(body).jsonObject["items"].arr().mapNotNull { (it as? JsonObject)?.s("login") }.take(3)
+    fun githubLogins(body: String): List<String> = root(body, "items")["items"].arr().mapNotNull { (it as? JsonObject)?.s("login") }.take(3)
 
     fun githubUser(body: String, query: String? = null): Finding? {
         val o = json.parseToJsonElement(body).jsonObject; val login = o.s("login") ?: return null
@@ -160,7 +188,7 @@ object PeopleParsers {
 
     /** FINRA BrokerCheck individuals: current firm and branch city/state and whether regulatory disclosures exist. Never ZIP codes or street addresses. */
     fun brokerCheck(body: String, query: String? = null): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["hits"]?.jsonObject?.get("hits").arr().mapNotNull { e ->
+        root(body, "hits")["hits"]?.jsonObject?.get("hits").arr().mapNotNull { e ->
             val o = e.jsonObject["_source"]?.jsonObject ?: return@mapNotNull null; val id = o.s("ind_source_id") ?: return@mapNotNull null
             val name = listOfNotNull(o.s("ind_firstname"), o.s("ind_middlename"), o.s("ind_lastname")).joinToString(" ").ifBlank { return@mapNotNull null }
             if (!nameMatches(name, query)) return@mapNotNull null
@@ -174,7 +202,7 @@ object PeopleParsers {
 
     /** SEC EDGAR full-text hits (filings that name this person): form type, filer entities, date and place. */
     fun sec(body: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["hits"]?.jsonObject?.get("hits").arr().mapNotNull { e ->
+        root(body, "hits")["hits"]?.jsonObject?.get("hits").arr().mapNotNull { e ->
             val src = e.jsonObject["_source"]?.jsonObject ?: return@mapNotNull null; val id = e.jsonObject.s("_id") ?: return@mapNotNull null
             val adsh = src.s("adsh") ?: id.substringBefore(':'); val file = id.substringAfter(':', "")
             val cik = (src["ciks"] as? JsonArray)?.firstOrNull()?.str()?.trimStart('0')
@@ -218,7 +246,7 @@ object PeopleParsers {
 
     /** CMS NPI registry (US healthcare providers). Only name, credential, specialty and practice city/state are read: never street addresses or phone numbers. */
     fun npi(body: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["results"].arr().mapNotNull { e ->
+        root(body, "results", "result_count")["results"].arr().mapNotNull { e ->
             val o = e.jsonObject; val number = o.s("number") ?: return@mapNotNull null
             val basic = o["basic"]?.jsonObject ?: return@mapNotNull null
             val name = listOfNotNull(basic.s("first_name"), basic.s("last_name")).joinToString(" ").let(::titleCase).ifBlank { return@mapNotNull null }
@@ -231,7 +259,7 @@ object PeopleParsers {
 
     /** OpenAlex author records (publications). */
     fun openAlex(body: String): List<Finding> =
-        json.parseToJsonElement(body).jsonObject["results"].arr().mapNotNull { e ->
+        root(body, "results")["results"].arr().mapNotNull { e ->
             val o = e.jsonObject; val id = o.s("id") ?: return@mapNotNull null; val name = o.s("display_name") ?: return@mapNotNull null
             val inst = (o["last_known_institutions"] as? JsonArray).orEmpty().mapNotNull { it.jsonObject.s("display_name") }.firstOrNull()
             val works = (o["works_count"] as? JsonPrimitive)?.contentOrNull; val cites = (o["cited_by_count"] as? JsonPrimitive)?.contentOrNull
@@ -310,11 +338,11 @@ class PeopleSource @Inject constructor(
 
     override suspend fun run(input: ScanInput): Flow<Finding> = channelFlow {
         val name = input.raw.trim().replace(Regex("\\s+"), " ")
-        val parts = name.split(' ')
+        val split = PeopleParsers.givenAndFamily(name)
         launch { source("wikidata", "Wikidata") { wikidata(name) } }
-        launch { source("orcid", "ORCID") { orcid(parts.first(), parts.last()) } }
+        launch { source("orcid", "ORCID") { split?.let { (given, family) -> orcid(given, family) }.orEmpty() } }
         launch { source("court", "Court dockets") { courts(name) } }
-        launch { source("npi", "NPI healthcare providers") { npi(parts.first(), parts.last()) } }
+        launch { source("npi", "NPI healthcare providers") { split?.let { (given, family) -> npi(given, family) }.orEmpty() } }
         launch { source("news", "News mentions") { news(name) } }
         launch { source("bsky", "Bluesky profiles") { bluesky(name) } }
         launch { source("github", "GitHub profiles") { github(name) } }
@@ -343,7 +371,7 @@ class PeopleSource @Inject constructor(
             val retryAfter = http.execute(Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()) { r ->
                 if (r.code == 429) return@execute (r.header("Retry-After")?.toLongOrNull() ?: 2L).coerceIn(1L, 4L)
                 if (!r.isSuccessful) throw HttpException(r.code, "HTTP ${r.code}")
-                @Suppress("UNCHECKED_CAST") (r.body.string() as Any)
+                @Suppress("UNCHECKED_CAST") (r.textCapped() as Any)
             }
             if (retryAfter is String) return retryAfter
             if (retried) throw HttpException(429, "Rate-limited; try again later (for FEC, add your own free key in System)")
@@ -357,16 +385,30 @@ class PeopleSource @Inject constructor(
     private suspend fun wikidata(name: String): List<Finding> {
         val url = "${endpoints.wikidata}/w/api.php".toHttpUrl().newBuilder().addQueryParameter("action", "query").addQueryParameter("list", "search")
             .addQueryParameter("srsearch", "$name haswbstatement:P31=Q5").addQueryParameter("srlimit", "5").addQueryParameter("srnamespace", "0").addQueryParameter("format", "json").build()
-        val hits = PeopleParsers.wikidata(get(url), name)
+        val found = PeopleParsers.wikidata(get(url), name)
+        if (found.isEmpty()) return found
+        fun qid(f: Finding) = f.id.substringAfterLast('-')
+        // The search also matches descriptions and other fields: read who each entry really is, and drop the ones that aren't called this.
+        val entities = runCatching {
+            get("${endpoints.wikidata}/w/api.php".toHttpUrl().newBuilder().addQueryParameter("action", "wbgetentities").addQueryParameter("ids", found.joinToString("|", transform = ::qid))
+                .addQueryParameter("props", "labels|aliases|sitelinks").addQueryParameter("languages", "en").addQueryParameter("sitefilter", "enwiki").addQueryParameter("format", "json").build())
+        }.getOrNull()
+        val names = entities?.let { runCatching { PeopleParsers.wikidataNames(it) }.getOrNull() }.orEmpty()
+        val hits = found.mapNotNull { h ->
+            val own = names[qid(h)].orEmpty()
+            when {
+                own.isEmpty() -> h.copy(title = "Wikidata entry ${qid(h)}") // the name couldn't be read, so don't claim it is this one
+                own.any { PeopleParsers.nameMatches(it, name) } -> h.copy(title = own.first())
+                else -> null
+            }
+        }
         // Read the lead paragraph, description and photo from Wikipedia for the first two matches, so no page has to be opened.
         return coroutineScope {
             hits.mapIndexed { i, h ->
                 async {
                     if (i >= 2) return@async h
                     runCatching {
-                        val qid = h.id.substringAfterLast('-')
-                        val links = "${endpoints.wikidata}/w/api.php".toHttpUrl().newBuilder().addQueryParameter("action", "wbgetentities").addQueryParameter("ids", qid).addQueryParameter("props", "sitelinks").addQueryParameter("sitefilter", "enwiki").addQueryParameter("format", "json").build()
-                        val title = PeopleParsers.wikipediaTitle(get(links), qid) ?: return@runCatching h
+                        val title = entities?.let { PeopleParsers.wikipediaTitle(it, qid(h)) } ?: return@runCatching h
                         val sum = PeopleParsers.wikipediaSummary(get("${endpoints.wikipedia}/api/rest_v1/page/summary/${java.net.URLEncoder.encode(title.replace(' ', '_'), "UTF-8").replace("+", "%20")}".toHttpUrl())) ?: return@runCatching h
                         h.copy(
                             detail = (sum.description?.let { "$it\n" } ?: "") + sum.extract.take(700) + "\n" + BY_NAME_ONLY, url = sum.page ?: h.url, imageUrl = sum.image, imageLargeUrl = sum.image,
@@ -379,7 +421,6 @@ class PeopleSource @Inject constructor(
     }
 
     private suspend fun orcid(given: String, family: String): List<Finding> {
-        if (given == family) return emptyList()
         val url = "${endpoints.orcid}/v3.0/expanded-search/".toHttpUrl().newBuilder().addQueryParameter("q", "given-names:$given AND family-name:$family").addQueryParameter("rows", "5").build()
         val hits = PeopleParsers.orcid(get(url, "Accept" to "application/json"))
         // Read each profile's employment and publications now, so the match is useful without leaving the app. A failed detail request just leaves the basics.
@@ -410,7 +451,6 @@ class PeopleSource @Inject constructor(
     }
 
     private suspend fun npi(first: String, last: String): List<Finding> {
-        if (first == last) return emptyList()
         val url = "${endpoints.npi}/api/".toHttpUrl().newBuilder().addQueryParameter("version", "2.1").addQueryParameter("first_name", first).addQueryParameter("last_name", last).addQueryParameter("limit", "5").build()
         return PeopleParsers.npi(get(url))
     }
@@ -449,6 +489,6 @@ class PeopleSource @Inject constructor(
 
     private suspend fun sec(name: String): List<Finding> {
         val url = "${endpoints.sec}/LATEST/search-index".toHttpUrl().newBuilder().addQueryParameter("q", "\"$name\"").build()
-        return PeopleParsers.sec(get(url, "User-Agent" to "Recon personal research tool"))
+        return PeopleParsers.sec(get(url))
     }
 }

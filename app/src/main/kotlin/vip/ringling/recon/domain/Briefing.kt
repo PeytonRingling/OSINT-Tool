@@ -7,9 +7,10 @@ object BriefingBuilder {
     private fun plural(n: Int, one: String, many: String = one + "s") = "$n ${if (n == 1) one else many}"
 
     fun build(type: InputType?, findings: List<Finding>, ran: Collection<ModuleId>): Briefing {
-        val scored = findings.filter { it.scorable }
+        // A source that looked and found nothing is not something this target "has".
+        val scored = findings.filter { it.scorable && it.severity != Severity.CLEAN }
         val exposed = scored.count { it.severity == Severity.EXPOSED }
-        val breaches = scored.filter { it.module == ModuleId.BREACH }
+        val breaches = scored.filter { it.module == ModuleId.BREACH && it.id != Exposure.PASTES_ID }
         val points = mutableListOf<String>()
         val events = Exposure.timeline(findings)
         if (breaches.isNotEmpty()) {

@@ -35,7 +35,7 @@ class RouteTester(private val http: Http, private val base: String, private val 
         val first = try {
             val body = http.execute(Request.Builder().url("$base/api/ip").build()) { r ->
                 if (!r.isSuccessful) throw HttpException(r.code, "The check service answered ${r.code}")
-                r.body.string()
+                r.textCapped()
             }
             val c = json.decodeFromString(TorCheck.serializer(), body)
             return if (c.IsTor) RouteResult.Tor(c.IP) else RouteResult.Other(c.IP, ProxyState.proxy != null && ProxyState.ready)
@@ -44,7 +44,7 @@ class RouteTester(private val http: Http, private val base: String, private val 
         return try {
             val body = http.execute(Request.Builder().url("$fallbackBase/?format=json").build()) { r ->
                 if (!r.isSuccessful) throw HttpException(r.code, "answered ${r.code}")
-                r.body.string()
+                r.textCapped()
             }
             val ip = json.decodeFromString(IpEcho.serializer(), body).ip
             if (ip.isBlank()) RouteResult.Failed(describeError(first)) else RouteResult.Unconfirmed(ip, describeError(first))

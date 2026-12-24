@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.breach
 
+import vip.ringling.recon.data.net.textCapped
 import java.net.URLEncoder
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -67,7 +68,7 @@ class LeakCheckClient(private val http: Http, private val apiUrl: String, privat
     }
 
     private suspend fun fetch(req: Request): String = http.execute(req) { r ->
-        val body = r.body.string()
+        val body = r.textCapped()
         when (r.code) {
             200 -> body
             // LeakCheck reports most API errors as HTTP 400/401/403 with {"success":false,"error":"…"}.

@@ -29,12 +29,27 @@ class ImageSource @Inject constructor(@ApplicationContext private val context: C
 
     override suspend fun run(input: ScanInput): Flow<Finding> = flow {
         val uri = Uri.parse(input.raw)
-        val bytes = context.contentResolver.openInputStream(uri)?.use { readCapped(it, MAX_BYTES) } ?: throw IllegalStateException("Could not open the photo")
-        emit(ImageAnalyzer.analyze(uri.lastPathSegment ?: "photo", bytes.inputStream(), bytes))
+        val file = context.contentResolver.openInputStream(uri)?.use { read(it, MAX_BYTES) } ?: throw IllegalStateException("Could not open the photo")
+        emit(ImageAnalyzer.analyze(uri.lastPathSegment ?: "photo", file.head.inputStream(), file.head, file))
     }.flowOn(Dispatchers.IO)
 
     companion object {
         const val MAX_BYTES = 40 * 1024 * 1024
+
+        /** The first bytes of a file (all of it, unless it is huge) plus the size and hashes of the WHOLE file. */
+        class FileRead(val head: ByteArray, val size: Long, val sha256: String, val md5: String)
+
+        /** One pass: hashes everything, keeps the first [max] bytes (metadata sits at the start). */
+        fun read(input: java.io.InputStream, max: Int): FileRead {
+            val sha = MessageDigest.getInstance("SHA-256"); val md5 = MessageDigest.getInstance("MD5"); var size = 0L
+            val counted = object : java.io.FilterInputStream(input) {
+                override fun read(b: ByteArray, off: Int, len: Int) = super.read(b, off, len).also { n -> if (n > 0) { sha.update(b, off, n); md5.update(b, off, n); size += n } }
+            }
+            val head = readCapped(counted, max)
+            val buf = ByteArray(64 * 1024)
+            while (counted.read(buf, 0, buf.size) >= 0) Unit
+            return FileRead(head, size, sha.digest().toHex(), md5.digest().toHex())
+        }
 
         /** Reads at most [max] bytes. (InputStream.readNBytes needs API 33; this app supports API 29.) */
         fun readCapped(input: java.io.InputStream, max: Int): ByteArray {
@@ -47,10 +62,10 @@ class ImageSource @Inject constructor(@ApplicationContext private val context: C
     }
 }
 
-object ImageAnalyzer {
-    private fun hex(algo: String, b: ByteArray) = MessageDigest.getInstance(algo).digest(b).joinToString("") { "%02x".format(it) }
+private fun ByteArray.toHex() = joinToString("") { "%02x".format(it) }
 
-    fun analyze(name: String, stream: InputStream, bytes: ByteArray): Finding {
+object ImageAnalyzer {
+    fun analyze(name: String, stream: InputStream, bytes: ByteArray, file: ImageSource.Companion.FileRead = ImageSource.read(bytes.inputStream(), Int.MAX_VALUE)): Finding {
         val exif = ExifInterface(stream)
         fun tag(t: String) = exif.getAttribute(t)?.trim()?.takeIf { it.isNotEmpty() && it != "0" }
         val ll = exif.latLong
@@ -75,15 +90,15 @@ object ImageAnalyzer {
             geo?.let { add(Fact("GPS", "%.6f, %.6f".format(it.lat, it.lng))) }
             exif.getAltitude(Double.NaN).takeIf { !it.isNaN() }?.let { add(Fact("Altitude", "%.0f m".format(it))) }
             tag(ExifInterface.TAG_GPS_DATESTAMP)?.let { add(Fact("GPS date", it)) }
-            add(Fact("File size", "${bytes.size / 1024} KB"))
-            add(Fact("SHA-256", hex("SHA-256", bytes)))
-            add(Fact("MD5", hex("MD5", bytes)))
+            add(Fact("File size", "${file.size / 1024} KB"))
+            add(Fact("SHA-256", file.sha256))
+            add(Fact("MD5", file.md5))
         }
         val sensitive = geo != null || serial != null || owner != null
         val detail = when {
             geo != null -> "This photo embeds the exact location it was taken at."
             sensitive -> "This photo embeds identifying details (owner or camera serial)."
-            camera != null || taken != null -> "Camera and capture details found; no location embedded."
+            camera != null || taken != null -> "Camera and capture details found; no location in the copy Android gave Recon."
             else -> "No EXIF metadata found (stripped, screenshot or re-encoded)."
         }
         return Finding(

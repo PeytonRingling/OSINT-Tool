@@ -26,7 +26,10 @@ object IncomingText {
         return if (action != "android.intent.action.VIEW" && isLink(query)) Incoming.Link(query) else Incoming.Prefill(query)
     }
 
-    fun clean(text: String?): String? = text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.take(200)?.takeIf { it.isNotEmpty() }
+    /** Long enough for tracking and sign-in links: a link cut short points somewhere else. */
+    private const val MAX_LINK = 8192
+
+    fun clean(text: String?): String? = text?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()?.let { it.take(if (isLink(it)) MAX_LINK else 200) }?.takeIf { it.isNotEmpty() }
 
     /** A shared web link (http/https, no spaces) goes to the Lab's link inspector instead of being searched. */
     fun isLink(text: String?): Boolean = text != null && Regex("""(?i)^https?://\S+$""").matches(text.trim())

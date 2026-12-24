@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.flatMapConcat
 import kotlinx.coroutines.flow.flowOf
 import vip.ringling.recon.domain.Confidence
 import vip.ringling.recon.domain.Finding
+import vip.ringling.recon.domain.InputDetector
 import vip.ringling.recon.domain.InputType
 import vip.ringling.recon.domain.Link
 import vip.ringling.recon.domain.Pivot
@@ -113,7 +114,7 @@ object Variants {
         return Finding(
             "DORKS-variants", ModuleId.DORKS, if (input.type == InputType.PERSON) "${variants.size} likely usernames" else "${variants.size} handle variants",
             if (input.type == InputType.PERSON) "Usernames people commonly build from this name. These are guesses, not matches: tap one to sweep it across sites." else "Ways the same person might spell this ${if (input.type == InputType.EMAIL) "address" else "handle"} elsewhere. These are guesses, not matches: tap one to search it.",
-            Severity.INFO, confidence = Confidence.LOW, pivots = variants.map { Pivot(it, it) },
+            Severity.INFO, confidence = Confidence.LOW, pivots = variants.map { Pivot(it, if (input.type == InputType.EMAIL) it else InputDetector.handleQuery(it)) },
         )
     }
 }

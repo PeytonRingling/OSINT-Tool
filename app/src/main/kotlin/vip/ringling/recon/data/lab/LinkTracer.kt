@@ -1,6 +1,6 @@
 package vip.ringling.recon.data.lab
 
-import java.net.URI
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 import okhttp3.Request
@@ -28,7 +28,7 @@ class LinkTracer(private val http: Http, private val allowPrivate: Boolean) {
         vip.ringling.recon.data.net.Opsec.blockReason()?.let { return@withContext TraceResult(emptyList(), it) }
         var url = normalize(start) ?: return@withContext TraceResult(emptyList(), "That doesn't look like a web link.")
         repeat(maxHops + 1) {
-            if (!allowPrivate && blockedHost(URI(url).host)) { hops += TraceHop(url, null); return@withContext TraceResult(hops, "Refused: that address is on a private or local network, not the public internet.") }
+            if (!allowPrivate && blockedHost(url.toHttpUrlOrNull()?.host)) { hops += TraceHop(url, null); return@withContext TraceResult(hops, "Refused: that address is on a private or local network, not the public internet.") }
             // Recon connects over https only: an http hop is reported but not requested (it could be read or altered on the network).
             if (!allowPrivate && url.startsWith("http://", ignoreCase = true)) { hops += TraceHop(url, null); return@withContext TraceResult(hops, "Not contacted: this address is unencrypted (http). Recon only connects over https, so what is there is unknown.") }
             val req = Request.Builder().url(url).header("User-Agent", BROWSER_USER_AGENT).header("Range", "bytes=0-0").build()
@@ -37,8 +37,8 @@ class LinkTracer(private val http: Http, private val allowPrivate: Boolean) {
             catch (e: Exception) { hops += TraceHop(url, null); return@withContext TraceResult(hops, e.message ?: e.javaClass.simpleName) }
             hops += TraceHop(url, code)
             if (code !in 300..399 || loc == null) return@withContext TraceResult(hops)
-            val next = runCatching { URI(url).resolve(loc).toString() }.getOrNull()
-            if (next == null || !(next.startsWith("http://", true) || next.startsWith("https://", true))) return@withContext TraceResult(hops, "Redirects to something that isn't a web page.")
+            val next = url.toHttpUrlOrNull()?.resolve(loc)?.toString()
+            if (next == null) return@withContext TraceResult(hops, "Redirects to something that isn't a web page.")
             url = next
         }
         TraceResult(hops, "Stopped after $maxHops redirects.")
@@ -61,7 +61,7 @@ class LinkTracer(private val http: Http, private val allowPrivate: Boolean) {
             val t = raw.trim().takeIf { it.isNotEmpty() && !it.contains(' ') } ?: return null
             val withScheme = if (Regex("^[a-zA-Z][a-zA-Z0-9+.-]*://").containsMatchIn(t)) t else "https://$t"
             if (!(withScheme.startsWith("http://", true) || withScheme.startsWith("https://", true))) return null
-            return runCatching { URI(withScheme).takeIf { it.host != null }?.toString() }.getOrNull()
+            return withScheme.takeIf { it.toHttpUrlOrNull() != null } // the same parser that will make the request: a link it rejects (bad port, no host) stops here
         }
     }
 }

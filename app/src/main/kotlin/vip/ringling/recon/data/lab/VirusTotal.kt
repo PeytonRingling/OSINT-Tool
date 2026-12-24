@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.lab
 
+import vip.ringling.recon.data.net.textCapped
 import java.security.MessageDigest
 import java.util.Base64
 import javax.inject.Inject
@@ -47,7 +48,7 @@ class VirusTotal @Inject constructor(private val http: Http, private val keys: A
     private suspend fun lookup(path: String, page: String): VtResult {
         val key = keys.get(ApiKeyId.VIRUSTOTAL) ?: return VtResult.NoKey
         return try {
-            val (code, body) = http.execute(Request.Builder().url(endpoints.virusTotal + path).header("x-apikey", key).header("accept", "application/json").build()) { r -> r.code to r.body.string() }
+            val (code, body) = http.execute(Request.Builder().url(endpoints.virusTotal + path).header("x-apikey", key).header("accept", "application/json").build()) { r -> r.code to r.textCapped() }
             when (code) {
                 200 -> parse(body, page)?.let { VtResult.Found(it) } ?: VtResult.Failed("VirusTotal returned an unexpected response.")
                 404 -> VtResult.Unknown(page)

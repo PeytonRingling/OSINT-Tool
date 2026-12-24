@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.crypto
 
+import vip.ringling.recon.data.net.textCapped
 import java.math.BigDecimal
 import java.math.BigInteger
 import java.time.Instant
@@ -34,7 +35,7 @@ class WalletSource @Inject constructor(private val http: Http, private val endpo
     override suspend fun run(input: ScanInput): Flow<Finding> = channelFlow {
         val a = input.raw
         suspend fun get(url: String, accept: String? = null) = http.execute(Request.Builder().url(url).apply { accept?.let { header("Accept", it) } }.build()) { r ->
-            when (r.code) { 200 -> r.body.string(); 404 -> ""; else -> throw HttpException(r.code, "Explorer returned HTTP ${r.code}") }
+            when (r.code) { 200 -> r.textCapped(); 404 -> ""; else -> throw HttpException(r.code, "Explorer returned HTTP ${r.code}") }
         }
         if (a.startsWith("0x")) {
             val acct = get("${endpoints.blockscout}/api/v2/addresses/$a", "application/json")

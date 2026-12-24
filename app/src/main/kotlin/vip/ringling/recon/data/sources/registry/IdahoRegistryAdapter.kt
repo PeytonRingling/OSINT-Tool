@@ -1,5 +1,6 @@
 package vip.ringling.recon.data.sources.registry
 
+import vip.ringling.recon.data.net.textCapped
 import javax.inject.Inject
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
@@ -126,7 +127,7 @@ class IdahoRegistryAdapter @Inject constructor(
         val req = Request.Builder().url("${endpoints.idahoSor}/SOR").post(form).build()
         val html = http.execute(req) { r ->
             if (r.code != 200) throw HttpException(r.code, "Idaho registry returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         return parseResults(html) to parsePagerTemplate(html)
     }
@@ -136,10 +137,11 @@ class IdahoRegistryAdapter @Inject constructor(
         val form = FormBody.Builder().add("adr", query.street).add("cty", query.city).add("sta", "IDAHO").add("rad", (if (query.cityWide) 1 else query.miles).toString()).add("sz", "400").build()
         val html = http.execute(Request.Builder().url("${endpoints.idahoSor}/jsp/map_search_result.jsp").post(form).build()) { r ->
             if (r.code != 200) throw HttpException(r.code, "Idaho registry returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         if (html.contains("Unable to display a map for the requested address", ignoreCase = true)) throw AdapterUnavailable("The registry couldn't map that address. Check the street number, name and city.")
         val page = parseMapSearchPage(html)
+        if (page.center == null && page.records.isEmpty()) throw AdapterUnavailable("The registry sent an unexpected page")
         val center = page.center
         fun metersOf(rec: MapRecord): Double? =
             if (center != null && rec.geo != null) vip.ringling.recon.domain.Geo.distanceMeters(center, rec.geo) else rec.miles?.let { it * vip.ringling.recon.domain.Geo.METERS_PER_MILE }
@@ -197,7 +199,7 @@ class IdahoRegistryAdapter @Inject constructor(
         val url = base.resolve(href) ?: throw HttpException(0, "bad registry link")
         val html = http.execute(Request.Builder().url(url).build()) { r ->
             if (r.code != 200) throw HttpException(r.code, "Idaho registry returned HTTP ${r.code}")
-            r.body.string()
+            r.textCapped()
         }
         return parse(html)
     }
@@ -307,7 +309,8 @@ class IdahoRegistryAdapter @Inject constructor(
         private val matchRe = Regex("""(\d+)\s+match(?:es)?(?:\s+found)?(?:\s+in\s+(\d+)\s+pages?)?""", RegexOption.IGNORE_CASE)
         private val latLngRe = Regex("""google\.maps\.LatLng\(\s*(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)\s*\)""")
 
-        private fun clean(s: String?) = s.orEmpty().replace(' ', ' ').replace(Regex("\\s+"), " ").trim()
+        private fun clean(s: String?) = s.orEmpty().replace(' ', ' ').replace(whitespace, " ").trim()
+        private val whitespace = Regex("\\s+")
 
         /** The pager's "page=2" link, used as a template for the other pages of the same search. */
         fun parsePagerTemplate(html: String): String? =
@@ -334,6 +337,8 @@ class IdahoRegistryAdapter @Inject constructor(
                     mapHref = tr.selectFirst("td[id=map_field] a")?.attr("href")?.takeIf { it.isNotBlank() },
                 )
             }.filter { it.id.isNotEmpty() }
+            // Neither a count nor a row (maintenance page, error, changed markup), or a count without readable rows: never report that as "no records".
+            if (rows.isEmpty() && (m == null || m.groupValues[1].toInt() > 0)) throw AdapterUnavailable("The registry sent an unexpected page")
             return IdahoPage(m?.groupValues?.get(1)?.toInt() ?: rows.size, m?.groupValues?.get(2)?.takeIf { it.isNotEmpty() }?.toInt() ?: 1, rows)
         }
 

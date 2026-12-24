@@ -71,19 +71,20 @@ object CaseLogic {
      * Anything already in the case is skipped.
      */
     fun pivots(targets: List<CaseTarget>, findingsByTarget: Map<String, List<Finding>>, limit: Int = 8): List<CasePivot> {
-        val have = targets.map { it.value.lowercase() }.toSet()
+        val have = targets.map { it.value.removePrefix("@").lowercase() }.toSet()
         val out = linkedMapOf<String, CasePivot>()
         targets.filter { it.type == InputType.EMAIL }.forEach { t ->
             val h = handleOf(t)
             if (h != null && targets.none { it.type == InputType.USERNAME && handleOf(it) == h } && h !in have) {
-                out.putIfAbsent(h.lowercase(), CasePivot(h, "Handle matches the email name", "Search \"$h\" across more sites."))
+                out.putIfAbsent(h.lowercase(), CasePivot(InputDetector.handleQuery(h), "Handle matches the email name", "Search \"$h\" across more sites."))
             }
         }
         targets.forEach { t ->
             findingsByTarget[t.key].orEmpty().forEach { f ->
                 f.pivots.forEach { p ->
                     val q = p.query.trim()
-                    if (q.isNotEmpty() && q.lowercase() !in have) out.putIfAbsent(q.lowercase(), CasePivot(q, p.label, "Found in ${f.module.label} for ${t.value}."))
+                    val bare = q.removePrefix("@").lowercase()
+                    if (bare.isNotEmpty() && bare !in have) out.putIfAbsent(bare, CasePivot(q, p.label, "Found in ${f.module.label} for ${t.value}."))
                 }
             }
         }
