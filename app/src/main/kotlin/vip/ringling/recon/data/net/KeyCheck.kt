@@ -51,7 +51,8 @@ class KeyCheck @Inject constructor(private val http: Http, private val keys: Api
                 ApiKeyId.FEC -> judge(Request.Builder().url("${endpoints.fec}/v1/candidates/".toHttpUrl().newBuilder().addQueryParameter("api_key", key).addQueryParameter("per_page", "1").build())) { null }
                 ApiKeyId.OPENALEX -> judge(Request.Builder().url("${endpoints.openAlex}/rate-limit".toHttpUrl().newBuilder().addQueryParameter("api_key", key).build())) { null }
                 ApiKeyId.TWILIO_SID, ApiKeyId.TWILIO_TOKEN -> twilio()
-                ApiKeyId.LEAKCHECK, ApiKeyId.VERIPHONE -> KeyStatus.Unknown("This service has no free way to test a key.")
+                ApiKeyId.VERIPHONE -> judge(Request.Builder().url(endpoints.veriphoneCredits).header("Authorization", "Bearer $key")) { null }
+                ApiKeyId.LEAKCHECK -> KeyStatus.Unknown("This service has no free way to test a key.")
             }
         } catch (e: kotlin.coroutines.cancellation.CancellationException) { throw e } catch (_: IllegalArgumentException) {
             KeyStatus.Rejected("This key has characters in it that a key can't have. Paste it again.")
@@ -82,8 +83,8 @@ class KeyCheck @Inject constructor(private val http: Http, private val keys: Api
     }
 
     companion object {
-        /** LeakCheck charges a query for every call, and Veriphone a credit, as far as is known. */
-        fun canTest(id: ApiKeyId): Boolean = id != ApiKeyId.LEAKCHECK && id != ApiKeyId.VERIPHONE
+        /** LeakCheck charges a query for every call, as far as is known. */
+        fun canTest(id: ApiKeyId): Boolean = id != ApiKeyId.LEAKCHECK
 
         fun describe(s: KeyStatus): String = when (s) {
             is KeyStatus.Works -> "This key works." + s.detail?.let { " $it." }.orEmpty()

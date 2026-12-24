@@ -16,6 +16,8 @@ data class Endpoints(
     val github: String = "https://api.github.com",
     val notes800: String = "https://800notes.com",
     val veriphone: String = "https://api.veriphone.io/v2",
+    /** Remaining credits, free: only used to test the saved key. */
+    val veriphoneCredits: String = "https://api.veriphone.io/v3/credits",
     val twilio: String = "https://lookups.twilio.com/v2",
     /** Account details, free: only used to test the saved credentials. */
     val twilioAccount: String = "https://api.twilio.com/2010-04-01",

@@ -8,6 +8,6 @@ enum class ApiKeyId(val label: String, val hint: String, /** Where the service h
     TWILIO_TOKEN("Twilio Auth Token", "Pairs with the Account SID above. Stored encrypted; only ever sent to Twilio.", "https://console.twilio.com/"),
     FEC("FEC (campaign donations)", "Optional, free from api.data.gov: adds public political donations (date, amount, committee, city/state, employer) to name searches. Never street addresses.", "https://api.data.gov/signup/"),
     VIRUSTOTAL("VirusTotal (link & domain reputation)", "Optional, free from virustotal.com (4 lookups/minute): checks what ~70 security engines say about a domain or link. Domain lookups send only the domain; a link lookup sends that link.", "https://www.virustotal.com/gui/my-apikey"),
-    OPENALEX("OpenAlex (publications)", "Optional, free from openalex.org: your own daily allowance for the publications part of name searches. Without it the shared free tier is used.", "https://openalex.org/settings/api"),
+    OPENALEX("OpenAlex (publications)", "Optional, free from openalex.org: your own daily allowance for the publications part of name searches. Without it the shared free tier is used.", "https://openalex.org/settings/api-key"),
     GITHUB("GitHub (app updates)", "Optional: raises GitHub's hourly limit for update checks and username lookups. A fine-grained token with no extra permissions is enough.", "https://github.com/settings/personal-access-tokens/new"),
 }
